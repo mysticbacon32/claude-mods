@@ -7,6 +7,11 @@
       "name": "spring-cleaning",
       "source": "./plugins/spring-cleaning",
       "description": "Finds clutter and drift in your Claude setup and project folders, shows what each finding costs in tokens and storage, and fixes only what you pick. Every delete is undoable for 30 days."
+    },
+    {
+      "name": "reminders",
+      "source": "./plugins/reminders",
+      "description": "A reminders and to-do pane shared by every session. Save a question mid-flow without interrupting Claude, then press Ask now to answer it in its own session."
     }
   ]
 }

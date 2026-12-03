@@ -1,0 +1,18 @@
+{
+  "name": "reminders",
+  "version": "1.0.0",
+  "description": "A reminders and to-do pane shared by every session. Save a question mid-flow without interrupting Claude, then press Ask now to answer it in its own session.",
+  "author": {
+    "name": "mysticbacon32"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "remindersFolder": {
+      "type": "string",
+      "title": "Reminders folder",
+      "description": "Where Ask now opens a session for each question. Leave empty for a \"Claude Reminders\" folder in your home folder.",
+      "default": ""
+    }
+  }
+}

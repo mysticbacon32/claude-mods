@@ -10,7 +10,11 @@ A home for my Claude Code add-ons: skills that do a job for you, and mods that c
 
 ## Mods
 
-None right now. The ooze-gauge usage pane is archived at the tag [`archive/ooze-gauge-v10`](https://github.com/mysticbacon32/claude-mods/tree/archive/ooze-gauge-v10).
+| Mod | What it does |
+| --- | --- |
+| [reminders](plugins/reminders) | A Reminders pane shared by every session. Save a question or to-do from the pane, with `/remind`, or by asking Claude, without interrupting the work in progress. Press **Ask now** to answer a question in its own session, so your answers collect in one folder. Comes in three looks: Espresso, Terminal and Code Rain. |
+
+The ooze-gauge usage pane is archived at the tag [`archive/ooze-gauge-v10`](https://github.com/mysticbacon32/claude-mods/tree/archive/ooze-gauge-v10).
 
 ## Install
 
