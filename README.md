@@ -32,7 +32,7 @@ From a shell:
 claude plugin install spring-cleaning --marketplace mysticbacon32/claude-mods
 ```
 
-In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `mysticbacon32/claude-mods`, then **Add plugin**.
+The desktop app's Plugins settings page doesn't list this marketplace's skills and mods, so install from a terminal with the command above, then start a new session. To get a newer version later, run `claude plugin marketplace update claude-mods` first, since your computer keeps its own copy of the marketplace and doesn't refresh it on its own.
 
 ## License
 

@@ -51,8 +51,7 @@ test('every kind of reminder draws, at a normal and a narrow width', async ($, o
     expect((await ui.find({ type: 'Text', text: /^By Claude/ }))?.text).toContain('(1)')
     expect((await ui.find({ type: 'Text', text: /^To-dos/ }))?.text).toContain('(1)')
     expect(await ui.find({ type: 'Text', text: /without cutting anything off at all/ })).toBeDefined()
-    expect((await ui.find({ type: 'Text', text: /added by Claude/ }))?.text).toContain('from a no-folder session')
-    expect((await ui.find({ type: 'Text', text: /from my-project/ }))?.text).not.toContain('added by Claude')
+    expect(await ui.find({ type: 'Text', text: /ago|no-folder/ })).toBeUndefined()
     expect(await ui.find({ type: 'Button', key: 'ask-long' })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'ask-byclaude' })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'ask-todo1' })).toBeUndefined()
@@ -86,7 +85,7 @@ test('Done, Delete and Ask now still work', async ($, on) => {
   expect(sent[0]).toContain('start_session')
   await ui.press({ key: 'toggle-done' })
   expect(await ui.find({ type: 'Text', text: /test item/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /asked/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /review the proof/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -167,5 +166,28 @@ test('Ask now opens the session in the folder from the setting', { options: { re
   await ui.press({ key: 'ask-nowhy' })
   expect(sent[0]).toContain('cwd "/home/me/notes/reminders"')
   expect(sent[0]).toContain("If this app can't start a new session")
+  await ui.unmount()
+})
+
+test('Edit opens the reminder in a box; Save changes it, Cancel and a blank first line keep it', async ($, on) => {
+  mock.store(on, { items: SEED })
+  const ui = await $.ui.mount(pane(48))
+  // The box opens holding the reminder, with the Why on the second line.
+  await ui.press({ key: 'edit-todo1' })
+  expect((await ui.find({ type: 'Input', key: 'edit-box-todo1' }))?.props.value).toBe('test item\njust testing')
+  await ui.input({ key: 'edit-box-todo1', text: 'test item, now edited\njust testing, with more thoughts', kind: 'submit' })
+  expect(await ui.find({ type: 'Input', key: 'edit-box-todo1' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^test item, now edited$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Why: just testing, with more thoughts$/ })).toBeDefined()
+  // Cancel leaves it as it was.
+  await ui.press({ key: 'edit-nowhy' })
+  await ui.press({ key: 'cancel-nowhy' })
+  expect(await ui.find({ type: 'Input', key: 'edit-box-nowhy' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^What is a lint rule\?$/ })).toBeDefined()
+  // A blank first line keeps the reminder rather than deleting it.
+  await ui.press({ key: 'edit-nowhy' })
+  await ui.input({ key: 'edit-box-nowhy', text: '  ', kind: 'submit' })
+  expect(await ui.find({ type: 'Text', text: /^What is a lint rule\?$/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Questions for Claude/ }))?.text).toContain('(2)')
   await ui.unmount()
 })

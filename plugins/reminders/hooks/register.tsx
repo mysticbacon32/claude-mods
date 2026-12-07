@@ -21,6 +21,7 @@ const draftText = atom({ plugin: 'reminders', key: 'draftText' } as const, '')
 const form = atom({ plugin: 'reminders', key: 'form' } as const, 0)
 const showDone = atom({ plugin: 'reminders', key: 'showDone' } as const, false)
 const tick = atom({ plugin: 'reminders', key: 'tick' } as const, 0)
+const editing = atom({ plugin: 'reminders', key: 'editing' } as const, '')
 
 type Ctx = { cwd: string; transcript?: string }
 
@@ -40,22 +41,6 @@ function shortDate(iso: string): string {
   return `${month} ${d.getDate()}, ${time}`
 }
 
-// A session the app made without a project folder has a long "scratch-…" name.
-function sourceLabel(folder: string): string {
-  return /^scratch-/i.test(folder) ? 'from a no-folder session' : `from ${folder}`
-}
-
-function timeAgo(iso: string): string {
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.round(hours / 24)
-  if (days < 7) return `${days}d ago`
-  return shortDate(iso)
-}
-
 // The espresso palette from the design.
 type Look = 'espresso' | 'terminal' | 'rain'
 
@@ -64,7 +49,8 @@ const LOOK_ORDER: Look[] = ['espresso', 'terminal', 'rain']
 type Palette = {
   name: string
   card: string
-  footer: string
+  /** The band behind a card's actions. */
+  bar: string
   border: string
   accent: string
   title: string
@@ -81,7 +67,7 @@ const LOOKS: Record<Look, Palette> = {
   espresso: {
     name: 'Espresso',
     card: '#33241c',
-    footer: '#3f2d23',
+    bar: '#3f2d23',
     border: '#5c4234',
     accent: '#d07a4a',
     title: '#f3e6d0',
@@ -92,7 +78,7 @@ const LOOKS: Record<Look, Palette> = {
   terminal: {
     name: 'Terminal',
     card: '#16181c',
-    footer: '#1f2227',
+    bar: '#22252b',
     border: '#3a3e46',
     accent: '#f2b632',
     title: '#f2f2f2',
@@ -106,7 +92,7 @@ const LOOKS: Record<Look, Palette> = {
   rain: {
     name: 'Code Rain',
     card: '#030a05',
-    footer: '#030a05',
+    bar: '#0b2414',
     border: '#1f7a3a',
     accent: '#3dff7a',
     title: '#eafff0',
@@ -283,7 +269,7 @@ export const register: Register = (on, options) => {
     }))
     await attempt('/reminders', () => $.command.register({
       name: 'reminders',
-      description: 'Open the Reminders pane and list your open reminders',
+      description: 'Open the Reminders pane',
     }))
     await attempt('add_reminder tool', () => $.tool.register({
       name: 'add_reminder',
@@ -353,15 +339,12 @@ export const register: Register = (on, options) => {
     return { text: `Saved to reminders (${k === 'ask' ? 'Ask Claude' : 'To-do'}).` }
   })
 
-  // /reminders: open the pane and list what's open.
+  // /reminders: open the pane.
   on('command.run', { command: 'reminders' }, async $ => {
+    // Only the pane, and no line in the chat: a list here would also land in
+    // Claude's context.
     await $.ui.open({ id: PANE, title: TITLE })
-    const open = (await loadItems($)).filter(i => i.status === 'open').reverse()
-    if (open.length === 0) return { text: 'No open reminders.' }
-    const lines = open.map(
-      i => `${i.kind === 'ask' ? '[Ask]  ' : '[To-do]'} ${i.text}  (${i.from.folder}, ${shortDate(i.addedAt)}${i.by === 'claude' ? ', from Claude' : ''})`,
-    )
-    return { text: `Open reminders (${open.length}):\n${lines.join('\n')}` }
+    return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -371,6 +354,7 @@ export const register: Register = (on, options) => {
     const k = await read($, kind)
     const formNo = await read($, form)
     const isShowingDone = await read($, showDone)
+    const editingId = await read($, editing)
     const look = await loadLook($)
     const t = LOOKS[look]
 
@@ -406,6 +390,18 @@ export const register: Register = (on, options) => {
 
     const remove = (id: string) => changeItems($, list => list.filter(i => i.id !== id))
 
+    // Edit: the same one-box rule as adding. A blank first line keeps the
+    // reminder as it was rather than deleting it.
+    const saveEdit = async (id: string, typed: string) => {
+      const { text, why } = splitEntry(typed)
+      if (text) {
+        await changeItems($, list =>
+          list.map(i => (i.id === id ? { ...i, text, why: why || undefined } : i)),
+        )
+      }
+      await update($, editing, () => '')
+    }
+
     // Three groups: your questions, everything Claude added, your to-dos.
     const open = items.filter(i => i.status === 'open').reverse()
     const openAsks = open.filter(i => i.by === 'you' && i.kind === 'ask')
@@ -427,19 +423,10 @@ export const register: Register = (on, options) => {
     isRainShowing = isRain
     const now = isRain ? await read($, tick) : 0
 
-    const metaFor = (item: Reminder) =>
-      [
-        sourceLabel(item.from.folder),
-        timeAgo(item.addedAt),
-        item.by === 'claude' ? 'added by Claude' : '',
-        item.status === 'asked' ? 'asked' : item.status === 'done' ? 'done' : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-
     const actionsFor = (item: Reminder, isOpen: boolean, glyphs: { ask: string; del: string }) => (
-      <Box flexDirection="row" columnGap={2} flexShrink={0}>
+      <Box flexDirection="row" justifyContent="space-between" paddingX={1} backgroundColor={t.bar}>
         {isOpen && item.kind === 'ask' ? action(`ask-${item.id}`, glyphs.ask, 'Ask now', () => askNow(item)) : null}
+        {action(`edit-${item.id}`, '✎', 'Edit', () => update($, editing, () => item.id))}
         {isOpen
           ? action(`done-${item.id}`, '✓', 'Done', () => setStatus(item.id, 'done'))
           : action(`undo-${item.id}`, '↺', 'Reopen', () => setStatus(item.id, 'open'))}
@@ -447,7 +434,9 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    const whyLines = (item: Reminder) => (
+    // Nothing at all when there's no Why, so the gap above it isn't drawn.
+    const whyLines = (item: Reminder) =>
+      !item.why && !(item.by === 'claude' && item.yourWords) ? null : (
       <Box flexDirection="column">
         {item.why ? (
           <Text size="footnote" italic mono={t.mono} color={t.why}>
@@ -462,10 +451,9 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // Espresso and Terminal: title and Why on the card, then a lighter footer
-    // band with where it came from on the left and the actions on the right.
-    // The footer wraps: when crowded, the actions drop to their own line.
-    const footerCard = (item: Reminder) => {
+    // Espresso and Terminal: the title and Why, then the actions spread
+    // across the foot of the card.
+    const plainCard = (item: Reminder) => {
       const isOpen = item.status === 'open'
       return (
         <Box
@@ -476,36 +464,21 @@ export const register: Register = (on, options) => {
           backgroundColor={t.card}
           marginBottom={1}
         >
-          <Box flexDirection="column" paddingX={1} paddingTop={1} paddingBottom={1}>
+          <Box flexDirection="column" rowGap="xs" paddingX={1}>
             <Text size="body" weight="bold" mono={t.mono} color={isOpen ? t.title : t.meta} strikethrough={!isOpen}>
               {item.text}
             </Text>
             {whyLines(item)}
           </Box>
-          <Box
-            flexDirection="row"
-            flexWrap="wrap"
-            justifyContent="space-between"
-            alignItems="center"
-            columnGap={2}
-            backgroundColor={t.footer}
-            paddingX={1}
-          >
-            <Box flexShrink={1}>
-              <Text size="caption" mono={t.mono} color={t.meta}>
-                {metaFor(item)}
-              </Text>
-            </Box>
-            <Box flexDirection="row" flexGrow={1} justifyContent="flex-end">
-              {actionsFor(item, isOpen, { ask: '↗', del: '🗑︎' })}
-            </Box>
-          </Box>
+          {/* The actions keep a row of their own at the foot of the card, so
+              wrapping text or a resize never moves them. */}
+          {actionsFor(item, isOpen, { ask: '↗', del: '🗑︎' })}
         </Box>
       )
     }
 
-    // Code Rain: black card, green outline, actions on the title's row, a box
-    // before each to-do, and where it came from as one quiet line at the end.
+    // Code Rain: black card, green outline, a box before each to-do, and the
+    // actions spread across the foot of the card.
     const rainCard = (item: Reminder) => {
       const isOpen = item.status === 'open'
       return (
@@ -515,30 +488,61 @@ export const register: Register = (on, options) => {
           borderStyle="round"
           borderColor={t.border}
           backgroundColor={t.card}
-          paddingX={1}
-          paddingY={1}
           marginBottom={1}
         >
-          <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
-            <Box flexDirection="row" columnGap={1} flexShrink={1}>
+          <Box flexDirection="column" rowGap="xs" paddingX={1}>
+            <Box flexDirection="row" columnGap={1}>
               {item.kind === 'todo' ? <Text color={t.accent}>{isOpen ? '☐' : '☑'}</Text> : null}
-              <Text size="body" weight="bold" color={isOpen ? t.title : t.meta} strikethrough={!isOpen}>
-                {item.text}
-              </Text>
+              <Box flexShrink={1}>
+                <Text size="body" weight="bold" color={isOpen ? t.title : t.meta} strikethrough={!isOpen}>
+                  {item.text}
+                </Text>
+              </Box>
             </Box>
-            <Box flexGrow={1} flexDirection="row" justifyContent="flex-end">
-              {actionsFor(item, isOpen, { ask: '→', del: '🗑︎' })}
-            </Box>
+            {whyLines(item)}
           </Box>
-          {whyLines(item)}
-          <Text size="caption" color={t.meta}>
-            {metaFor(item)}
-          </Text>
+          {/* The actions keep a row of their own at the foot of the card. */}
+          {actionsFor(item, isOpen, { ask: '→', del: '🗑︎' })}
         </Box>
       )
     }
 
-    const card = isRain ? rainCard : footerCard
+    // The card being edited: one box holding the reminder, and the Why on the
+    // lines after it, with Save beside it and Cancel under it.
+    const editCard = (item: Reminder) => (
+      <Box
+        key={`card-${item.id}`}
+        flexDirection="column"
+        borderStyle="round"
+        borderColor={t.accent}
+        backgroundColor={t.card}
+        paddingX={1}
+        paddingY={1}
+        marginBottom={1}
+      >
+        <Input
+          key={`edit-box-${item.id}`}
+          value={item.why ? `${item.text}\n${item.why}` : item.text}
+          submitLabel="Save"
+          rows={3}
+          autoFocus
+          onSubmit={(v: string) => void saveEdit(item.id, v)}
+        />
+        <Box flexDirection="row" justifyContent="space-between" marginTop={1}>
+          <Text size="caption" color={t.meta} mono={t.mono}>
+            Shift+Enter for the why
+          </Text>
+          <Button key={`cancel-${item.id}`} plain onPress={() => update($, editing, () => '')}>
+            <Text color={t.accent} mono={t.mono}>
+              Cancel
+            </Text>
+          </Button>
+        </Box>
+      </Box>
+    )
+
+    const card = (item: Reminder) =>
+      item.id === editingId ? editCard(item) : isRain ? rainCard(item) : plainCard(item)
 
     // A line that fills the room left in its row. Its box starts at zero width
     // and only grows into free space, so the line can never widen the pane;
@@ -583,26 +587,43 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // The falling column at the pane's right edge: a few streams of glyphs,
-    // each with a bright head and a tail that fades to dark green.
-    const rows = Math.max(12, Math.min(80, (e.viewport?.rows ?? 40) - 2))
-    const rainColumn = () => (
-      <Box key="rain" flexDirection="row" flexShrink={0} columnGap={1} overflow="hidden">
-        {[0, 1].map(col => {
-          const head = headRow(col, rows, now)
+    // The rain behind everything. One absolute Box laid first, so
+    // the cards and text drawn after it paint over it; the rain shows in the
+    // gaps. Each column is one Text, its glyphs grouped into runs by color, so
+    // the whole field stays a few hundred pieces however tall it is.
+    const fieldRows = Math.max(30, Math.min(160, (e.viewport?.rows ?? 60) + 20))
+    const fieldCols = Math.max(4, Math.floor(span / 3))
+    const shade = (behind: number) =>
+      behind === 0 ? '#9dffb8' : behind > 0 && behind < 4 ? '#2fbf5a' : behind > 0 && behind < 12 ? '#145c2b' : '#06200f'
+    const rainBehind = () => (
+      <Box
+        key="rain"
+        position="absolute"
+        top={0}
+        left={0}
+        width={span}
+        height={fieldRows}
+        flexDirection="row"
+        columnGap={2}
+        overflow="hidden"
+      >
+        {Array.from({ length: fieldCols }, (_, col) => {
+          const head = headRow(col, fieldRows, now)
+          const runs: { color: string; text: string }[] = []
+          for (let row = 0; row < fieldRows; row++) {
+            const color = shade(head - row)
+            const glyph = glyphAt(col, row, now) + (row < fieldRows - 1 ? '\n' : '')
+            const last = runs[runs.length - 1]
+            if (last && last.color === color) last.text += glyph
+            else runs.push({ color, text: glyph })
+          }
           return (
             <Text key={`rain-${col}`} size="caption" mono wrap="clip">
-              {Array.from({ length: rows }, (_, row) => {
-                const behind = head - row
-                const color =
-                  behind === 0 ? '#eafff0' : behind > 0 && behind < 4 ? '#3dff7a' : behind > 0 && behind < 10 ? '#1f9e4a' : '#0f4a22'
-                return (
-                  <Text key={`g-${col}-${row}`} color={color}>
-                    {glyphAt(col, row, now)}
-                    {row < rows - 1 ? '\n' : ''}
-                  </Text>
-                )
-              })}
+              {runs.map((r, i) => (
+                <Text key={`r-${col}-${i}`} color={r.color}>
+                  {r.text}
+                </Text>
+              ))}
             </Text>
           )
         })}
@@ -685,8 +706,8 @@ export const register: Register = (on, options) => {
         {...(t.outline ? { borderStyle: 'round', borderColor: t.outline, paddingX: 1 } : {})}
         {...(isRain ? { backgroundColor: '#010402' } : {})}
       >
+        {isRain ? rainBehind() : null}
         {body}
-        {isRain ? rainColumn() : null}
       </Box>
     )
   })

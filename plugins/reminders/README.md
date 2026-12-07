@@ -12,16 +12,16 @@ There are three ways, and none of them interrupts Claude while it works:
 | **`/remind`** | `/remind what is a lint rule?` saves a question. `/remind todo buy strings` saves a to-do. Add `\| why` for a note: `/remind check the proof, not the diff \| from a talk on code review`. A command typed while Claude is working waits until it finishes, so use the pane when Claude is busy. |
 | **Ask Claude** | Say "remind me to…" and Claude adds it with clear wording, keeping your original words beside it. Claude can also park a follow-up it suggested so it doesn't get buried in the chat, and tells you in one line when it does. |
 
-Each reminder records the folder it was added in and when, so it still makes sense later.
+Each reminder records the folder it was added in and when. The pane keeps the cards to the reminder itself, but Ask now passes those details to Claude, so the question still makes sense later.
 
 ## The pane
 
-Open it with `/reminders`, which also lists your open reminders in the chat.
+Open it with `/reminders`. It opens only the pane, so your list never lands in the chat or in Claude's context. In the desktop app, `/remind` and `/reminders` don't appear in the `/` menu, but they run when you type the full name and press Enter.
 
 - **Three sections:** Questions for Claude, By Claude (anything Claude added), and To-dos. Each section shows its count.
-- **Actions on every card:** ↗ **Ask now** (questions only), ✓ **Done**, and 🗑 **Delete**. Finished items fold into a **Done** section, where you can reopen them.
+- **Actions on every card,** spread evenly across the bottom of the card: ↗ **Ask now** (questions only), ✎ **Edit**, ✓ **Done** and 🗑 **Delete**. Edit opens the reminder in a box with the why on the second line; press Enter to save. Finished items fold into a **Done** section, where you can reopen them.
 - **No nudges.** Nothing pops up or counts down. Your reminders wait until you open the pane.
-- **Three looks** from the dropdown at the top: **Espresso** (warm brown cards), **Terminal** (near-black with amber) and **Code Rain** (green on black, with a column of falling glyphs). Your pick follows you to every session.
+- **Three looks** from the dropdown at the top: **Espresso** (warm brown cards), **Terminal** (near-black with amber) and **Code Rain** (green on black, with glyphs falling across the whole pane). Your pick follows you to every session.
 
 ## Ask now
 
@@ -45,11 +45,17 @@ At the prompt of a Claude Code terminal session:
 /plugin install reminders --marketplace mysticbacon32/claude-mods
 ```
 
-In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `mysticbacon32/claude-mods`, then **Add plugin**.
+From a shell, with your reminders folder set in the same step:
+
+```
+claude plugin install reminders --marketplace mysticbacon32/claude-mods --config remindersFolder="C:/Users/you/Documents/Reminders"
+```
+
+The desktop app's Plugins settings page doesn't list this marketplace's skills and mods, so install from a terminal with the command above, then start a new session. To get a newer version later, run `claude plugin marketplace update claude-mods` first, since your computer keeps its own copy of the marketplace and doesn't refresh it on its own.
 
 ## Where things are kept
 
-- **The list:** in the mod's own store under your Claude configuration folder, shared by every session on your computer. Claude never reads it unless you press Ask now or run `/reminders`, so it uses no tokens otherwise.
+- **The list:** in the mod's own store under your Claude configuration folder, shared by every session on your computer. Claude only reads a reminder when you press Ask now, so the list uses no tokens otherwise.
 - **The add-reminder tool:** each session lists it by name only, and loads the rest when it's used.
 - **Answers:** in your reminders folder, one session and one `answers/` file per question.
 

@@ -25,6 +25,8 @@ declare module 'claude-code' {
       form: number
       showDone: boolean
       tick: number
+      /** The id of the reminder being edited, or '' for none. */
+      editing: string
     }
   }
 }
