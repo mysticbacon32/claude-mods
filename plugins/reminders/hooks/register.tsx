@@ -424,7 +424,8 @@ export const register: Register = (on, options) => {
     const now = isRain ? await read($, tick) : 0
 
     const actionsFor = (item: Reminder, isOpen: boolean, glyphs: { ask: string; del: string }) => (
-      <Box flexDirection="row" justifyContent="space-between" paddingX={1} backgroundColor={t.bar}>
+      // marginTop: a clear gap between the reminder's text and its buttons.
+      <Box flexDirection="row" justifyContent="space-between" paddingX={1} marginTop="md" backgroundColor={t.bar}>
         {isOpen && item.kind === 'ask' ? action(`ask-${item.id}`, glyphs.ask, 'Ask now', () => askNow(item)) : null}
         {action(`edit-${item.id}`, '✎', 'Edit', () => update($, editing, () => item.id))}
         {isOpen
