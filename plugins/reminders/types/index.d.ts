@@ -37,7 +37,6 @@ declare module 'claude-code' {
       draftText: string
       form: number
       showDone: boolean
-      tick: number
       /** The id of the reminder being edited, or '' for none. */
       editing: string
       /** The section headings folded shut in the pane. */

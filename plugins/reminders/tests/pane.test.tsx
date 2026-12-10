@@ -123,7 +123,6 @@ test('the appearance dropdown switches looks and keeps every reminder', async ($
     options: [
       { value: 'espresso', label: 'Espresso' },
       { value: 'terminal', label: 'Terminal' },
-      { value: 'rain', label: 'Code Rain' },
     ],
   })
   expect(await ui.find({ type: 'Button', key: 'appearance' })).toBeUndefined()
@@ -134,24 +133,20 @@ test('the appearance dropdown switches looks and keeps every reminder', async ($
   expect((await ui.find({ type: 'Text', text: /^▾ Questions for Claude/ }))?.text).toContain('(2)')
   expect((await ui.find({ type: 'Text', text: /^▾ By Claude/ }))?.text).toContain('(1)')
   expect((await ui.find({ type: 'Text', text: /^▾ To-dos/ }))?.text).toContain('(1)')
-  // Third look: Code Rain, with its own card layout and the falling column.
-  await ui.select({ key: 'appearance', value: 'rain' })
-  expect((await ui.find({ type: 'Select', key: 'appearance' }))?.props).toMatchObject({ value: 'rain' })
-  expect(await ui.find({ type: 'Text', text: /^R E M I N D E R S$/ })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /^▾ QUESTIONS FOR CLAUDE/ }))?.text).toContain('(2)')
-  expect((await ui.find({ type: 'Text', text: /^▾ BY CLAUDE/ }))?.text).toContain('(1)')
-  expect((await ui.find({ type: 'Text', text: /^▾ TO-DOS/ }))?.text).toContain('(1)')
-  expect(await ui.find({ type: 'Text', text: /^☐$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'ask-long' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'done-todo1' })).toBeDefined()
-  expect(await ui.find({ type: 'Box', key: 'rain' })).toBeDefined()
   // At a narrow width everything is still there.
   await ui.redraw({ ...pane(28).props, bodyColumns: 28 })
   expect(await ui.find({ type: 'Text', text: /without cutting anything off at all/ })).toBeDefined()
-  // And round again to Espresso, with no rain column.
+  // And back to Espresso.
   await ui.select({ key: 'appearance', value: 'espresso' })
   expect((await ui.find({ type: 'Select', key: 'appearance' }))?.props).toMatchObject({ value: 'espresso' })
-  expect(await ui.find({ type: 'Box', key: 'rain' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a saved Code Rain pick, now retired, opens as Espresso', async ($, on) => {
+  mock.store(on, { items: SEED, appearance: 'rain' })
+  const ui = await $.ui.mount(pane(48))
+  expect((await ui.find({ type: 'Select', key: 'appearance' }))?.props).toMatchObject({ value: 'espresso' })
+  expect(await ui.find({ type: 'Button', key: 'ask-nowhy' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -178,8 +173,8 @@ test('Ask now fills the prompt box with a request for a session in the reminders
   const ui = await $.ui.mount(pane(48))
   // The request goes after what was typed, and nothing is sent.
   await ui.press({ key: 'ask-nowhy' })
-  // The pane closes so the filled prompt box and its send button are in view.
-  expect(closed).toEqual(['reminders'])
+  // The pane stays open.
+  expect(closed).toEqual([])
   expect(filled[0]).toContain('append:')
   expect(filled[0]).toContain('Start a separate session in my reminders folder (/home/me/notes/reminders)')
   expect(filled[0]).toContain('detach it')
