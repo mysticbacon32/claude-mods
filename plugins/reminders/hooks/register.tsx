@@ -459,14 +459,8 @@ export const register: Register = (on, options) => {
       )
       if (filled.isFilled) {
         await setStatus(item.id, 'asked')
-        // Close the pane so the filled prompt box and its send button are in
-        // view. Closing doesn't move the keyboard to the prompt box (tested in
-        // the desktop app), so the person clicks send rather than pressing Enter.
-        try {
-          await $.ui.close({ id: PANE })
-        } catch {
-          // Kept open by a hook: the request is still in the prompt box.
-        }
+        // The pane stays open (the person asked for that). The keys stay in
+        // it too, so they click send rather than pressing Enter.
         $.ui.toast('Ask now: click send to start its session in your reminders folder.')
       } else {
         $.ui.toast("Ask now couldn't fill the prompt box. Close any open dialog and try again.")

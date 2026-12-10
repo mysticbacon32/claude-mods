@@ -173,8 +173,8 @@ test('Ask now fills the prompt box with a request for a session in the reminders
   const ui = await $.ui.mount(pane(48))
   // The request goes after what was typed, and nothing is sent.
   await ui.press({ key: 'ask-nowhy' })
-  // The pane closes so the filled prompt box and its send button are in view.
-  expect(closed).toEqual(['reminders'])
+  // The pane stays open.
+  expect(closed).toEqual([])
   expect(filled[0]).toContain('append:')
   expect(filled[0]).toContain('Start a separate session in my reminders folder (/home/me/notes/reminders)')
   expect(filled[0]).toContain('detach it')

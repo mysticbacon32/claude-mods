@@ -26,9 +26,9 @@ Open it with the amber **☰ Ask Claude (2)   From Claude (1)   To-dos (3)** but
 
 ## Ask now
 
-Pressing **Ask now** puts a request in your prompt box to start a new session in your reminders folder, with the question, your why note, and a short note of where and when you added it, and the pane closes. Click send in the prompt box, and Claude starts that session as its own row in the sidebar, not nested under the session you pressed Ask now in. If you save the reminders folder as an environment in the app, Claude starts the session with it, so answered reminders collect in that environment's sidebar section. Anything you had already typed stays, with the request added after it.
+Pressing **Ask now** puts a request in your prompt box to start a new session in your reminders folder, with the question, your why note, and a short note of where and when you added it. The pane stays open. Click send in the prompt box, and Claude starts that session as its own row in the sidebar, not nested under the session you pressed Ask now in. If you save the reminders folder as an environment in the app, Claude starts the session with it, so answered reminders collect in that environment's sidebar section. Anything you had already typed stays, with the request added after it.
 
-Why you send it yourself: the app doesn't let a mod start a session, or let Claude start one in another folder on a turn a mod began. A request you send yourself can. (Pressing Enter right after doesn't work, because closing the pane doesn't move the keyboard back to the prompt box, so click send instead.)
+Why you send it yourself: the app doesn't let a mod start a session, or let Claude start one in another folder on a turn a mod began. A request you send yourself can. (Pressing Enter right after doesn't work, because the keyboard stays in the pane, so click send instead.)
 
 The first time, the mod writes a `CLAUDE.md` into that folder telling each answering session how to work. It asks the session to read loose wording generously, say back how it understood the question, and save a short summary to `answers/` when done. An existing `CLAUDE.md` is never overwritten, so you can edit yours freely.
 
