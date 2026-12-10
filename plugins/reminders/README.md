@@ -16,25 +16,29 @@ Each reminder records the folder it was added in and when. The pane keeps the ca
 
 ## The pane
 
-Open it with `/reminders`. It opens only the pane, so your list never lands in the chat or in Claude's context. In the desktop app, `/remind` and `/reminders` don't appear in the `/` menu, but they run when you type the full name and press Enter.
+Open it with the amber **☰ Ask Claude (2)   From Claude (1)   To-dos (3)** button just above the prompt box, which shows what's open in each section. It appears once a session has started; the desktop app's new-session page shows nothing from mods. Or type `/reminders`. Either way it opens only the pane, so your list never lands in the chat or in Claude's context. In the desktop app, `/remind` and `/reminders` don't appear in the `/` menu, but they run when you type the full name and press Enter.
 
-- **Three sections:** Questions for Claude, By Claude (anything Claude added), and To-dos. Each section shows its count.
+- **Three sections:** Questions for Claude, By Claude (anything Claude added), and To-dos. Each section shows its count. Press a section's heading to fold it away (▸) or open it again (▾).
+- **Uncommitted** (when `projectFolders` is set): one card for each watched git project with changes not yet committed. Each card names the project, the latest session in that folder (most likely where the work was done) and the folder's path, so you know where to go to commit. It checks when a session starts, after each of Claude's turns, and every two minutes, and a card clears itself once the work is committed. The band adds an **Uncommitted (#)** count.
 - **Actions on every card,** spread evenly across the bottom of the card: ↗ **Ask now** (questions only), ✎ **Edit**, ✓ **Done** and 🗑 **Delete**. Edit opens the reminder in a box with the why on the second line; press Enter to save. Finished items fold into a **Done** section, where you can reopen them.
 - **No nudges.** Nothing pops up or counts down. Your reminders wait until you open the pane.
 - **Three looks** from the dropdown at the top: **Espresso** (warm brown cards), **Terminal** (near-black with amber) and **Code Rain** (green on black, with glyphs falling across the whole pane). Your pick follows you to every session.
 
 ## Ask now
 
-Pressing **Ask now** hands the question to Claude in your current session. Claude then starts a new session for it in your reminders folder, with the question, your why note, where it came from, and a pointer to the transcript it was added in.
+Pressing **Ask now** puts a request in your prompt box to start a new session in your reminders folder, with the question, your why note, and a short note of where and when you added it. Press Enter to send it, and Claude starts that session as its own row in the sidebar, not nested under the session you pressed Ask now in. If you save the reminders folder as an environment in the app, Claude starts the session with it, so answered reminders collect in that environment's sidebar section. Anything you had already typed stays, with the request added after it.
+
+Why the Enter: the app doesn't let a mod start a session, or let Claude start one in another folder on a turn a mod began. A request you send yourself can.
 
 The first time, the mod writes a `CLAUDE.md` into that folder telling each answering session how to work. It asks the session to read loose wording generously, say back how it understood the question, and save a short summary to `answers/` when done. An existing `CLAUDE.md` is never overwritten, so you can edit yours freely.
 
-Starting a new session needs the Claude desktop app. Where that isn't possible, Claude answers the question in the session you're in.
+Starting a new session needs the Claude desktop app. Elsewhere, Claude answers the request in the session you're in.
 
 ## Settings
 
 | Setting | What it does |
 | --- | --- |
+| `projectFolders` | Git project folders to watch for uncommitted work, separated by semicolons. Leave it empty to hide the Uncommitted group. |
 | `remindersFolder` | Where Ask now opens each question's session. Leave it empty for a `Claude Reminders` folder in your home folder. |
 
 ## Install
@@ -69,7 +73,7 @@ The desktop app's Plugins settings page doesn't list this marketplace's skills a
 
 | File | Job |
 | --- | --- |
-| `hooks/register.tsx` | The pane, the `/remind` and `/reminders` commands, Claude's add-reminder tool, and Ask now |
+| `hooks/register.tsx` | The pane, the ☰ Reminders button, `/remind` and `/reminders` commands, Claude's add-reminder tool, and Ask now |
 | `hooks/guide.ts` | The `CLAUDE.md` written into the reminders folder |
 | `types/index.d.ts` | The reminder's shape and the pane's saved values |
 | `tests/pane.test.tsx` | Tests for every reminder kind, both widths, each action, the three looks and the folder setting |

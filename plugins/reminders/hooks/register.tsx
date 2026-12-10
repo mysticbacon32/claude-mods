@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Kind, Reminder } from '../types'
+import type { Dirty, Kind, Reminder } from '../types'
 import { GUIDE } from './guide'
 
 const PANE = 'reminders'
@@ -22,6 +22,8 @@ const form = atom({ plugin: 'reminders', key: 'form' } as const, 0)
 const showDone = atom({ plugin: 'reminders', key: 'showDone' } as const, false)
 const tick = atom({ plugin: 'reminders', key: 'tick' } as const, 0)
 const editing = atom({ plugin: 'reminders', key: 'editing' } as const, '')
+const folded = atom({ plugin: 'reminders', key: 'folded' } as const, [] as string[])
+const uncommitted = atom({ plugin: 'reminders', key: 'uncommitted' } as const, [] as Dirty[])
 
 type Ctx = { cwd: string; transcript?: string }
 
@@ -198,27 +200,93 @@ let ctx: Ctx = { cwd: '' }
     }
   }
 
-  function askNowPrompt(item: Reminder): string {
+  // Ask now: the words put in the prompt box for the user to send. Sent by the
+  // user, they let Claude start the session in the reminders folder, which a
+  // turn the mod starts may not do. Kept to what the answer needs: the
+  // question, the why, and a short note of where and when it came up.
+  function startRequest(item: Reminder): string {
     const words = item.by === 'claude' ? item.yourWords : item.text
-    const lines = [
+    const where = /^scratch-/i.test(item.from.folder) ? 'a no-folder session' : `the ${item.from.folder} folder`
+    // A Windows path in its own spelling: the app refuses C:/... for C:\...
+    const folder = /^[A-Za-z]:/.test(remindersDir) ? remindersDir.replace(/\//g, '\\') : remindersDir
+    const details = [
       `Reminder: ${item.text}`,
-      words && words !== item.text ? `The user's own words: ${words}` : '',
-      item.why ? `Why it came up: ${item.why}` : '',
-      `Added: ${shortDate(item.addedAt)}, in the "${item.from.folder}" folder (${item.from.cwd})${item.by === 'claude' ? ', by Claude' : ''}.`,
-      item.from.transcript ? `Source transcript, for context if needed: ${item.from.transcript}` : '',
-      'Answer this reminder, following the CLAUDE.md in this folder.',
-    ].filter(Boolean)
-    const brief = lines.join('\n')
-    return [
-      'The reminders mod: the user pressed Ask now on a saved reminder.',
-      `Start a new session for it with start_session: initiation "user_asked", context "fresh", cwd "${remindersDir}", a short title naming the question, and exactly this brief:`,
-      '',
-      brief,
-      '',
-      "Don't answer it here. Reply with only the new session's link.",
-      "If this app can't start a new session, answer the reminder here instead, following the steps in that folder's CLAUDE.md.",
-    ].join('\n')
+      words && words !== item.text ? `My own words: ${words}` : '',
+      item.why ? `Why: ${item.why}` : '',
+      `Added ${shortDate(item.addedAt)} in ${where}${item.by === 'claude' ? ', by Claude' : ''}.`,
+    ]
+      .filter(Boolean)
+      .join('\n')
+    return `Start a separate session in my reminders folder (${folder}), using the saved environment for that folder if there is one, and detach it so it isn't nested under this session. In it, answer this saved reminder, following the CLAUDE.md there:\n\n${details}`
   }
+
+// The project folders to watch for uncommitted work, from the setting: one
+// list, split on semicolons or new lines.
+let projectFolders: string[] = []
+
+// How long ago a time was, in the largest whole unit.
+function timeSince(ms: number): string {
+  const minutes = Math.round((Date.now() - ms) / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  return `${Math.round(hours / 24)}d ago`
+}
+
+// The last part of a folder path, for a card's title.
+function lastPart(path: string): string {
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+}
+
+// Each watched folder that git says has changes not yet committed, with the
+// changed files as `git status --short` lists them. A folder git can't read is
+// left out rather than shown as an error.
+async function checkUncommitted($: EngineInterface): Promise<Dirty[]> {
+  const found: Dirty[] = []
+  for (const folder of projectFolders) {
+    try {
+      const { exitCode, stdout } = await $.process.run(['git', '-C', folder, 'status', '--short'], { timeoutMs: 15000 })
+      const files = exitCode === 0 ? stdout.split('\n').map(l => l.trimEnd()).filter(Boolean) : []
+      if (files.length > 0) {
+        const session = await lastSession($, folder)
+        found.push({ folder, name: lastPart(folder), files, ...(session ? { session: session.title, sessionAt: session.at } : {}) })
+      }
+    } catch {
+      // git missing or the folder gone: nothing to show for it.
+    }
+  }
+  return found
+}
+
+async function lastSession($: EngineInterface, folder: string): Promise<{ title: string; at: number } | undefined> {
+  try {
+    const home = await homeFolder($)
+    if (!home) return undefined
+    const dir = `${home.replace(/\\/g, '/')}/.claude/projects/${folder.replace(/[^A-Za-z0-9]/g, '-')}`
+    const newest = (await $.fs.list(dir))
+      .filter(f => f.kind === 'file' && f.name.endsWith('.jsonl'))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
+    if (!newest) return undefined
+    const path = `${dir}/${newest.name}`
+    // The title is written again and again, so the last part of a long
+    // transcript holds it; the start covers a short one.
+    const tail = Math.max(0, newest.size - 262144)
+    const text = (await $.fs.read(path, { offset: tail, length: 262144 })) as string
+    const titles = [...text.matchAll(/"customTitle":"((?:[^"\\]|\\.)*)"/g)]
+    const raw = titles[titles.length - 1]?.[1] ?? ''
+    const title = raw ? (JSON.parse(`"${raw}"`) as string) : 'an untitled session'
+    return { title, at: newest.mtimeMs }
+  } catch {
+    return undefined
+  }
+}
+
+async function refreshUncommitted($: EngineInterface) {
+  if (projectFolders.length === 0) return
+  const found = await checkUncommitted($)
+  await update($, uncommitted, () => found)
+}
 
 // The home folder, from whichever variable this system sets.
 async function homeFolder($: EngineInterface): Promise<string> {
@@ -237,6 +305,10 @@ async function ensureRemindersFolder($: EngineInterface) {
 
 export const register: Register = (on, options) => {
   configuredDir = String(options.remindersFolder ?? '').trim()
+  projectFolders = String(options.projectFolders ?? '')
+    .split(/[;\n]/)
+    .map(f => f.trim())
+    .filter(Boolean)
 
   on('session.start', async ($, e, next) => {
     if (configuredDir) {
@@ -305,6 +377,8 @@ export const register: Register = (on, options) => {
     $.clock.every(300, () => {
       if (isRainShowing) void update($, tick, n => (n ?? 0) + 1)
     })
+    void refreshUncommitted($)
+    $.clock.every(120000, () => void refreshUncommitted($))
 
     return next(e)
   })
@@ -347,6 +421,34 @@ export const register: Register = (on, options) => {
     return {}
   })
 
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    void refreshUncommitted($)
+    return done
+  })
+
+  // A row above the prompt box: one button that opens the pane, with what's
+  // open in each section. It steps aside while a survey holds that band.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+    await read($, rev)
+    const open = (await loadItems($)).filter(i => i.status === 'open')
+    const counts = [
+      `Ask Claude (${open.filter(i => i.by === 'you' && i.kind === 'ask').length})`,
+      `From Claude (${open.filter(i => i.by === 'claude').length})`,
+      `To-dos (${open.filter(i => i.by === 'you' && i.kind === 'todo').length})`,
+      ...(projectFolders.length > 0 ? [`Uncommitted (${((await read($, uncommitted)) ?? []).length})`] : []),
+    ].join('   ')
+    const { Box, Button, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="row">
+        <Button key="open-reminders" label="Open Reminders" plain onPress={() => void $.ui.open({ id: PANE, title: TITLE })}>
+          <Text color={LOOKS.terminal.heading}>☰ {counts}</Text>
+        </Button>
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input, Select } = $.ui.resolve(e)
     await read($, rev)
@@ -354,6 +456,8 @@ export const register: Register = (on, options) => {
     const k = await read($, kind)
     const formNo = await read($, form)
     const isShowingDone = await read($, showDone)
+    const dirty = (await read($, uncommitted)) ?? []
+    const foldedSections = (await read($, folded)) ?? []
     const editingId = await read($, editing)
     const look = await loadLook($)
     const t = LOOKS[look]
@@ -384,8 +488,19 @@ export const register: Register = (on, options) => {
       } catch {
         // The answering session can still start; it just won't find the guide.
       }
-      await $.prompt.submit({ text: askNowPrompt(item), consent: 'Pressed Ask now on a reminder' })
-      await setStatus(item.id, 'asked')
+      // Put the request in the prompt box, after anything already typed there,
+      // for the user to send: only a request the user sends may start a session
+      // in another folder.
+      const box = await $.prompt.read()
+      const filled = await $.prompt.fill(
+        box.text.trim() ? { text: `\n\n${startRequest(item)}`, mode: 'append' } : { text: startRequest(item) },
+      )
+      if (filled.isFilled) {
+        $.ui.toast('Ask now: press Enter to start its session in your reminders folder.')
+        await setStatus(item.id, 'asked')
+      } else {
+        $.ui.toast("Ask now couldn't fill the prompt box. Close any open dialog and try again.")
+      }
     }
 
     const remove = (id: string) => changeItems($, list => list.filter(i => i.id !== id))
@@ -557,36 +672,93 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    const heading = (title: string, count: number) =>
+    // A section's heading is its fold switch: ▾ open, ▸ folded.
+    const toggleFold = (title: string) =>
+      update($, folded, list => ((list ?? []).includes(title) ? (list ?? []).filter(x => x !== title) : [...(list ?? []), title]))
+    const foldKey = (title: string) => `fold-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`
+
+    const heading = (title: string, count: number, isFolded: boolean) =>
       isRain ? (
         <Box marginTop={1} marginBottom={1} flexDirection="row" alignItems="center" columnGap={1}>
           <Box flexShrink={0}>
-            <Text size="footnote" weight="bold" color={t.heading}>
-              {title.toUpperCase()} ({count})
-            </Text>
+            <Button key={foldKey(title)} label={`${isFolded ? 'Show' : 'Hide'} ${title}`} plain onPress={() => toggleFold(title)}>
+              <Text size="footnote" weight="bold" color={t.heading}>
+                {isFolded ? '▸' : '▾'} {title.toUpperCase()} ({count})
+              </Text>
+            </Button>
           </Box>
           {rule(`rule-${title}`, '─', '#1f7a3a')}
         </Box>
       ) : (
-        <Box marginTop={1} marginBottom={1}>
-          <Text size="heading" weight="bold" mono={t.mono} color={t.heading}>
-            {title} <Text color={t.accent}>({count})</Text>
-          </Text>
+        <Box marginTop={1} marginBottom={1} flexDirection="row">
+          <Button key={foldKey(title)} label={`${isFolded ? 'Show' : 'Hide'} ${title}`} plain onPress={() => toggleFold(title)}>
+            <Text size="heading" weight="bold" mono={t.mono} color={t.heading}>
+              {isFolded ? '▸' : '▾'} {title} <Text color={t.accent}>({count})</Text>
+            </Text>
+          </Button>
         </Box>
       )
 
-    const section = (title: string, list: Reminder[], empty: string) => (
-      <Box key={`section-${title}`} flexDirection="column">
-        {heading(title, list.length)}
-        {list.length === 0 ? (
-          <Text size="footnote" dimColor mono={t.mono}>
-            {empty}
+    // Uncommitted: one card per watched project with changes: which project,
+    // the latest session there (most likely where the work was done), and
+    // where the folder is. Nothing to press; it clears once committed.
+    const dirtyCard = (d: Dirty) => (
+      <Box
+        key={`dirty-${d.folder}`}
+        flexDirection="column"
+        borderStyle="round"
+        borderColor={t.border}
+        backgroundColor={t.card}
+        marginBottom={1}
+      >
+        <Box flexDirection="column" rowGap="xs" paddingX={1}>
+          <Text size="body" weight="bold" mono={t.mono} color={t.title}>
+            {d.name}
           </Text>
-        ) : (
-          list.map(card)
-        )}
+          {d.session ? (
+            <Text size="footnote" italic mono={t.mono} color={t.why}>
+              Last session: {d.session}
+              {d.sessionAt ? ` · ${timeSince(d.sessionAt)}` : ''}
+            </Text>
+          ) : null}
+          <Text size="caption" mono={t.mono} color={t.meta}>
+            {d.folder}
+          </Text>
+        </Box>
       </Box>
     )
+    const uncommittedSection = () => {
+      const title = 'Uncommitted'
+      const isFolded = foldedSections.includes(title)
+      return (
+        <Box key="section-uncommitted" flexDirection="column">
+          {heading(title, dirty.length, isFolded)}
+          {isFolded ? null : dirty.length === 0 ? (
+            <Text size="footnote" dimColor mono={t.mono}>
+              Everything is committed.
+            </Text>
+          ) : (
+            dirty.map(dirtyCard)
+          )}
+        </Box>
+      )
+    }
+
+    const section = (title: string, list: Reminder[], empty: string) => {
+      const isFolded = foldedSections.includes(title)
+      return (
+        <Box key={`section-${title}`} flexDirection="column">
+          {heading(title, list.length, isFolded)}
+          {isFolded ? null : list.length === 0 ? (
+            <Text size="footnote" dimColor mono={t.mono}>
+              {empty}
+            </Text>
+          ) : (
+            list.map(card)
+          )}
+        </Box>
+      )
+    }
 
     // The rain behind everything. One absolute Box laid first, so
     // the cards and text drawn after it paint over it; the rain shows in the
@@ -686,6 +858,7 @@ export const register: Register = (on, options) => {
         {section('Questions for Claude', openAsks, 'No saved questions.')}
         {section('By Claude', openClaude, 'Nothing added by Claude yet.')}
         {section('To-dos', openTodos, 'No to-dos.')}
+        {projectFolders.length > 0 ? uncommittedSection() : null}
         {closed.length > 0 ? (
           <Box marginTop={1}>
             <Button key="toggle-done" plain onPress={() => update($, showDone, v => !v)}>

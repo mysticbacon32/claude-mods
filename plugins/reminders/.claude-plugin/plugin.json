@@ -1,6 +1,6 @@
 {
   "name": "reminders",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "A reminders and to-do pane shared by every session. Save a question mid-flow without interrupting Claude, then press Ask now to answer it in its own session.",
   "author": {
     "name": "mysticbacon32"
@@ -12,6 +12,12 @@
       "type": "string",
       "title": "Reminders folder",
       "description": "Where Ask now opens a session for each question. Leave empty for a \"Claude Reminders\" folder in your home folder.",
+      "default": ""
+    },
+    "projectFolders": {
+      "type": "string",
+      "title": "Project folders to watch",
+      "description": "Git project folders to check for uncommitted work, separated by semicolons. Each one with changes shows in the Uncommitted group and its count in the band. Leave empty to hide the group.",
       "default": ""
     }
   }
