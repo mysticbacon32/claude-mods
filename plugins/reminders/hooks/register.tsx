@@ -496,8 +496,16 @@ export const register: Register = (on, options) => {
         box.text.trim() ? { text: `\n\n${startRequest(item)}`, mode: 'append' } : { text: startRequest(item) },
       )
       if (filled.isFilled) {
-        $.ui.toast('Ask now: press Enter to start its session in your reminders folder.')
         await setStatus(item.id, 'asked')
+        // The click left the keys in this pane, so Enter would press its
+        // buttons instead of sending the prompt. No call moves the keys to the
+        // prompt box, but closing the pane hands them back to it.
+        try {
+          await $.ui.close({ id: PANE })
+        } catch {
+          // Kept open by a hook: the person clicks the box or presses Esc first.
+        }
+        $.ui.toast('Ask now: press Enter to start its session in your reminders folder.')
       } else {
         $.ui.toast("Ask now couldn't fill the prompt box. Close any open dialog and try again.")
       }
