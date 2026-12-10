@@ -768,9 +768,9 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // The rain behind everything. One absolute Box laid first, so
-    // the cards and text drawn after it paint over it; the rain shows in the
-    // gaps. Each column is one Text, its glyphs grouped into runs by color, so
+    // The rain behind everything. One absolute Box laid first, with the body
+    // (positioned too) laid after it, so the cards and text paint over it and
+    // take the clicks; the rain shows in the gaps. Each column is one Text, its glyphs grouped into runs by color, so
     // the whole field stays a few hundred pieces however tall it is.
     const fieldRows = Math.max(30, Math.min(160, (e.viewport?.rows ?? 60) + 20))
     const fieldCols = Math.max(4, Math.floor(span / 3))
@@ -821,8 +821,12 @@ export const register: Register = (on, options) => {
       </Text>
     )
 
+    // position="relative": the desktop app stacked the absolute rain above
+    // this unpositioned column, so the glyphs drew over the cards and took
+    // every click in Code Rain. Positioned and laid after the rain, the column
+    // stacks on top.
     const body = (
-      <Box flexDirection="column" width={0} flexGrow={1}>
+      <Box flexDirection="column" width={0} flexGrow={1} position="relative">
         {/* Title on the left, the appearance switch kept on the same row. */}
         <Box flexDirection="row" alignItems="center" columnGap={1} marginBottom={isRain ? 0 : 1}>
           <Box width={0} flexGrow={1} overflow="hidden">
