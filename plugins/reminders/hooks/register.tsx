@@ -497,15 +497,15 @@ export const register: Register = (on, options) => {
       )
       if (filled.isFilled) {
         await setStatus(item.id, 'asked')
-        // The click left the keys in this pane, so Enter would press its
-        // buttons instead of sending the prompt. No call moves the keys to the
-        // prompt box, but closing the pane hands them back to it.
+        // Close the pane so the filled prompt box and its send button are in
+        // view. Closing doesn't move the keyboard to the prompt box (tested in
+        // the desktop app), so the person clicks send rather than pressing Enter.
         try {
           await $.ui.close({ id: PANE })
         } catch {
-          // Kept open by a hook: the person clicks the box or presses Esc first.
+          // Kept open by a hook: the request is still in the prompt box.
         }
-        $.ui.toast('Ask now: press Enter to start its session in your reminders folder.')
+        $.ui.toast('Ask now: click send to start its session in your reminders folder.')
       } else {
         $.ui.toast("Ask now couldn't fill the prompt box. Close any open dialog and try again.")
       }
@@ -768,9 +768,9 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // The rain behind everything. One absolute Box laid first, so
-    // the cards and text drawn after it paint over it; the rain shows in the
-    // gaps. Each column is one Text, its glyphs grouped into runs by color, so
+    // The rain behind everything. One absolute Box laid first, with the body
+    // (positioned too) laid after it, so the cards and text paint over it and
+    // take the clicks; the rain shows in the gaps. Each column is one Text, its glyphs grouped into runs by color, so
     // the whole field stays a few hundred pieces however tall it is.
     const fieldRows = Math.max(30, Math.min(160, (e.viewport?.rows ?? 60) + 20))
     const fieldCols = Math.max(4, Math.floor(span / 3))
@@ -821,8 +821,12 @@ export const register: Register = (on, options) => {
       </Text>
     )
 
+    // position="relative": the desktop app stacked the absolute rain above
+    // this unpositioned column, so the glyphs drew over the cards and took
+    // every click in Code Rain. Positioned and laid after the rain, the column
+    // stacks on top.
     const body = (
-      <Box flexDirection="column" width={0} flexGrow={1}>
+      <Box flexDirection="column" width={0} flexGrow={1} position="relative">
         {/* Title on the left, the appearance switch kept on the same row. */}
         <Box flexDirection="row" alignItems="center" columnGap={1} marginBottom={isRain ? 0 : 1}>
           <Box width={0} flexGrow={1} overflow="hidden">
