@@ -22,7 +22,7 @@ Open it with the amber **☰ Ask Claude (2)   From Claude (1)   To-dos (3)** but
 - **Uncommitted** (when `projectFolders` is set): one card for each watched git project with changes not yet committed. Each card names the project, the latest session in that folder (most likely where the work was done) and the folder's path, so you know where to go to commit. It checks when a session starts, after each of Claude's turns, and every two minutes, and a card clears itself once the work is committed. The band adds an **Uncommitted (#)** count.
 - **Actions on every card,** spread evenly across the bottom of the card: ↗ **Ask now** (questions only), ✎ **Edit**, ✓ **Done** and 🗑 **Delete**. Edit opens the reminder in a box with the why on the second line; press Enter to save. Finished items fold into a **Done** section, where you can reopen them.
 - **No nudges.** Nothing pops up or counts down. Your reminders wait until you open the pane.
-- **Three looks** from the dropdown at the top: **Espresso** (warm brown cards), **Terminal** (near-black with amber) and **Code Rain** (green on black, with glyphs falling across the whole pane). Your pick follows you to every session.
+- **Two looks** from the dropdown at the top: **Espresso** (warm brown cards) and **Terminal** (near-black with amber). Your pick follows you to every session.
 
 ## Ask now
 
@@ -76,7 +76,7 @@ The desktop app's Plugins settings page doesn't list this marketplace's skills a
 | `hooks/register.tsx` | The pane, the ☰ Reminders button, `/remind` and `/reminders` commands, Claude's add-reminder tool, and Ask now |
 | `hooks/guide.ts` | The `CLAUDE.md` written into the reminders folder |
 | `types/index.d.ts` | The reminder's shape and the pane's saved values |
-| `tests/pane.test.tsx` | Tests for every reminder kind, both widths, each action, the three looks and the folder setting |
+| `tests/pane.test.tsx` | Tests for every reminder kind, both widths, each action, the two looks and the folder setting |
 
 Run the tests with `claude plugin test` from this folder.
 

@@ -20,7 +20,6 @@ const kind = atom({ plugin: 'reminders', key: 'kind' } as const, 'ask' as Kind)
 const draftText = atom({ plugin: 'reminders', key: 'draftText' } as const, '')
 const form = atom({ plugin: 'reminders', key: 'form' } as const, 0)
 const showDone = atom({ plugin: 'reminders', key: 'showDone' } as const, false)
-const tick = atom({ plugin: 'reminders', key: 'tick' } as const, 0)
 const editing = atom({ plugin: 'reminders', key: 'editing' } as const, '')
 const folded = atom({ plugin: 'reminders', key: 'folded' } as const, [] as string[])
 const uncommitted = atom({ plugin: 'reminders', key: 'uncommitted' } as const, [] as Dirty[])
@@ -44,9 +43,9 @@ function shortDate(iso: string): string {
 }
 
 // The espresso palette from the design.
-type Look = 'espresso' | 'terminal' | 'rain'
+type Look = 'espresso' | 'terminal'
 
-const LOOK_ORDER: Look[] = ['espresso', 'terminal', 'rain']
+const LOOK_ORDER: Look[] = ['espresso', 'terminal']
 
 type Palette = {
   name: string
@@ -91,46 +90,14 @@ const LOOKS: Record<Look, Palette> = {
     // Same typeface and size as Espresso; only the colors differ.
     mono: false,
   },
-  rain: {
-    name: 'Code Rain',
-    card: '#030a05',
-    bar: '#0b2414',
-    border: '#1f7a3a',
-    accent: '#3dff7a',
-    title: '#eafff0',
-    why: '#9fdcae',
-    meta: '#6fbf82',
-    heading: '#3dff7a',
-    outline: '#1f7a3a',
-    mono: false,
-  },
 }
-
-// Glyphs for the falling column: half-width katakana, digits and a few marks.
-const GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜｦﾝ0123456789Z:="*+<>'
-
-// One glyph for a cell, changing now and then, the same for the same inputs.
-function glyphAt(col: number, row: number, tick: number): string {
-  const seed = (col * 7919 + row * 104729 + Math.floor(tick / 3) * 31337) >>> 0
-  const i = (seed ^ (seed >>> 7) ^ (seed >>> 13)) % GLYPHS.length
-  return GLYPHS[i] ?? '0'
-}
-
-// A falling drop: its head row this tick, wrapping around past the bottom.
-function headRow(col: number, rows: number, tick: number): number {
-  const speed = 1 + (col % 2)
-  const span = rows + 12
-  return (tick * speed + col * 11) % span
-}
-
-// Whether the Code Rain column is on screen, so the timer only redraws then.
-let isRainShowing = false
 
 const APPEARANCE_KEY = 'appearance'
 
 async function loadLook($: EngineInterface): Promise<Look> {
   const value = await $.store.get(APPEARANCE_KEY)
-  return value === 'terminal' || value === 'rain' ? value : 'espresso'
+  // A look no longer offered, such as the retired Code Rain, falls back to Espresso.
+  return value === 'terminal' ? value : 'espresso'
 }
 
 // Saved in the shared store, so the choice follows you to every session.
@@ -372,11 +339,6 @@ export const register: Register = (on, options) => {
       void $.ui.toast(`Reminders setup failed: ${failed.join(' | ')}`)
     }
 
-    // Moves the Code Rain column a step about three times a second, and only
-    // while that look is on screen; otherwise it does nothing.
-    $.clock.every(300, () => {
-      if (isRainShowing) void update($, tick, n => (n ?? 0) + 1)
-    })
     void refreshUncommitted($)
     $.clock.every(120000, () => void refreshUncommitted($))
 
@@ -542,10 +504,6 @@ export const register: Register = (on, options) => {
       </Button>
     )
 
-    const isRain = look === 'rain'
-    isRainShowing = isRain
-    const now = isRain ? await read($, tick) : 0
-
     const actionsFor = (item: Reminder, isOpen: boolean, glyphs: { ask: string; del: string }) => (
       // marginTop: a clear gap between the reminder's text and its buttons.
       <Box flexDirection="row" justifyContent="space-between" paddingX={1} marginTop="md" backgroundColor={t.bar}>
@@ -601,36 +559,6 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // Code Rain: black card, green outline, a box before each to-do, and the
-    // actions spread across the foot of the card.
-    const rainCard = (item: Reminder) => {
-      const isOpen = item.status === 'open'
-      return (
-        <Box
-          key={`card-${item.id}`}
-          flexDirection="column"
-          borderStyle="round"
-          borderColor={t.border}
-          backgroundColor={t.card}
-          marginBottom={1}
-        >
-          <Box flexDirection="column" rowGap="xs" paddingX={1}>
-            <Box flexDirection="row" columnGap={1}>
-              {item.kind === 'todo' ? <Text color={t.accent}>{isOpen ? '☐' : '☑'}</Text> : null}
-              <Box flexShrink={1}>
-                <Text size="body" weight="bold" color={isOpen ? t.title : t.meta} strikethrough={!isOpen}>
-                  {item.text}
-                </Text>
-              </Box>
-            </Box>
-            {whyLines(item)}
-          </Box>
-          {/* The actions keep a row of their own at the foot of the card. */}
-          {actionsFor(item, isOpen, { ask: '→', del: '🗑︎' })}
-        </Box>
-      )
-    }
-
     // The card being edited: one box holding the reminder, and the Why on the
     // lines after it, with Save beside it and Cancel under it.
     const editCard = (item: Reminder) => (
@@ -666,46 +594,22 @@ export const register: Register = (on, options) => {
     )
 
     const card = (item: Reminder) =>
-      item.id === editingId ? editCard(item) : isRain ? rainCard(item) : plainCard(item)
-
-    // A line that fills the room left in its row. Its box starts at zero width
-    // and only grows into free space, so the line can never widen the pane;
-    // the text inside is as long as the pane and cut at the box's edge.
-    const span = Math.max(10, e.props.bodyColumns ?? 40)
-    const rule = (key: string, glyph: string, color: string) => (
-      <Box key={key} width={0} flexGrow={1} overflow="hidden">
-        <Text color={color} wrap="clip">
-          {glyph.repeat(span)}
-        </Text>
-      </Box>
-    )
+      item.id === editingId ? editCard(item) : plainCard(item)
 
     // A section's heading is its fold switch: ▾ open, ▸ folded.
     const toggleFold = (title: string) =>
       update($, folded, list => ((list ?? []).includes(title) ? (list ?? []).filter(x => x !== title) : [...(list ?? []), title]))
     const foldKey = (title: string) => `fold-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`
 
-    const heading = (title: string, count: number, isFolded: boolean) =>
-      isRain ? (
-        <Box marginTop={1} marginBottom={1} flexDirection="row" alignItems="center" columnGap={1}>
-          <Box flexShrink={0}>
-            <Button key={foldKey(title)} label={`${isFolded ? 'Show' : 'Hide'} ${title}`} plain onPress={() => toggleFold(title)}>
-              <Text size="footnote" weight="bold" color={t.heading}>
-                {isFolded ? '▸' : '▾'} {title.toUpperCase()} ({count})
-              </Text>
-            </Button>
-          </Box>
-          {rule(`rule-${title}`, '─', '#1f7a3a')}
-        </Box>
-      ) : (
-        <Box marginTop={1} marginBottom={1} flexDirection="row">
-          <Button key={foldKey(title)} label={`${isFolded ? 'Show' : 'Hide'} ${title}`} plain onPress={() => toggleFold(title)}>
-            <Text size="heading" weight="bold" mono={t.mono} color={t.heading}>
-              {isFolded ? '▸' : '▾'} {title} <Text color={t.accent}>({count})</Text>
-            </Text>
-          </Button>
-        </Box>
-      )
+    const heading = (title: string, count: number, isFolded: boolean) => (
+      <Box marginTop={1} marginBottom={1} flexDirection="row">
+        <Button key={foldKey(title)} label={`${isFolded ? 'Show' : 'Hide'} ${title}`} plain onPress={() => toggleFold(title)}>
+          <Text size="heading" weight="bold" mono={t.mono} color={t.heading}>
+            {isFolded ? '▸' : '▾'} {title} <Text color={t.accent}>({count})</Text>
+          </Text>
+        </Button>
+      </Box>
+    )
 
     // Uncommitted: one card per watched project with changes: which project,
     // the latest session there (most likely where the work was done), and
@@ -768,81 +672,29 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // The rain behind everything. One absolute Box laid first, with the body
-    // (positioned too) laid after it, so the cards and text paint over it and
-    // take the clicks; the rain shows in the gaps. Each column is one Text, its glyphs grouped into runs by color, so
-    // the whole field stays a few hundred pieces however tall it is.
-    const fieldRows = Math.max(30, Math.min(160, (e.viewport?.rows ?? 60) + 20))
-    const fieldCols = Math.max(4, Math.floor(span / 3))
-    const shade = (behind: number) =>
-      behind === 0 ? '#9dffb8' : behind > 0 && behind < 4 ? '#2fbf5a' : behind > 0 && behind < 12 ? '#145c2b' : '#06200f'
-    const rainBehind = () => (
-      <Box
-        key="rain"
-        position="absolute"
-        top={0}
-        left={0}
-        width={span}
-        height={fieldRows}
-        flexDirection="row"
-        columnGap={2}
-        overflow="hidden"
-      >
-        {Array.from({ length: fieldCols }, (_, col) => {
-          const head = headRow(col, fieldRows, now)
-          const runs: { color: string; text: string }[] = []
-          for (let row = 0; row < fieldRows; row++) {
-            const color = shade(head - row)
-            const glyph = glyphAt(col, row, now) + (row < fieldRows - 1 ? '\n' : '')
-            const last = runs[runs.length - 1]
-            if (last && last.color === color) last.text += glyph
-            else runs.push({ color, text: glyph })
-          }
-          return (
-            <Text key={`rain-${col}`} size="caption" mono wrap="clip">
-              {runs.map((r, i) => (
-                <Text key={`r-${col}-${i}`} color={r.color}>
-                  {r.text}
-                </Text>
-              ))}
-            </Text>
-          )
-        })}
-      </Box>
-    )
-
-    const title = isRain ? (
-      <Text size="title" weight="bold" color={t.accent} wrap="truncate-end">
-        R E M I N D E R S
-      </Text>
-    ) : (
+    const title = (
       <Text size="title" weight="bold" mono={t.mono}>
         Reminders
       </Text>
     )
 
-    // position="relative": the desktop app stacked the absolute rain above
-    // this unpositioned column, so the glyphs drew over the cards and took
-    // every click in Code Rain. Positioned and laid after the rain, the column
-    // stacks on top.
     const body = (
-      <Box flexDirection="column" width={0} flexGrow={1} position="relative">
+      <Box flexDirection="column" width={0} flexGrow={1}>
         {/* Title on the left, the appearance switch kept on the same row. */}
-        <Box flexDirection="row" alignItems="center" columnGap={1} marginBottom={isRain ? 0 : 1}>
+        <Box flexDirection="row" alignItems="center" columnGap={1} marginBottom={1}>
           <Box width={0} flexGrow={1} overflow="hidden">
             {title}
           </Box>
-          {/* Appearance: a dropdown of the three looks; a pick saves it. */}
+          {/* Appearance: a dropdown of the looks; a pick saves it. */}
           <Select
             key="appearance"
             options={LOOK_ORDER.map(l => ({ value: l, label: LOOKS[l].name }))}
             value={look}
             onSelect={(v: string) => {
-              if (v === 'espresso' || v === 'terminal' || v === 'rain') void saveLook($, v)
+              if (v === 'espresso' || v === 'terminal') void saveLook($, v)
             }}
           />
         </Box>
-        {isRain ? <Box flexDirection="row" marginBottom={1}>{rule('rule-title', '━', t.accent)}</Box> : null}
         <Box flexDirection="row" columnGap={1} marginBottom={1}>
           <Button key="kind-ask" variant={k === 'ask' ? 'primary' : 'secondary'} onPress={() => update($, kind, () => 'ask')}>
             <Text mono={t.mono}>Ask Claude</Text>
@@ -855,7 +707,7 @@ export const register: Register = (on, options) => {
             button, so a second box would bring a second one. */}
         <Input
           key={`text-${formNo}`}
-          placeholder={isRain ? 'Add a reminder…' : k === 'ask' ? 'What should Claude be reminded about?' : 'What do you need to do?'}
+          placeholder={k === 'ask' ? 'What should Claude be reminded about?' : 'What do you need to do?'}
           submitLabel="Add"
           rows={3}
           autoFocus
@@ -890,9 +742,7 @@ export const register: Register = (on, options) => {
         columnGap={1}
         paddingY={1}
         {...(t.outline ? { borderStyle: 'round', borderColor: t.outline, paddingX: 1 } : {})}
-        {...(isRain ? { backgroundColor: '#010402' } : {})}
       >
-        {isRain ? rainBehind() : null}
         {body}
       </Box>
     )
