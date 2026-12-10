@@ -16,6 +16,19 @@ export type Reminder = {
   closedAt?: string
 }
 
+/** A watched project with changes git hasn't committed yet. */
+export type Dirty = {
+  folder: string
+  /** The folder's last part, for the card's title. */
+  name: string
+  /** The changed files, as `git status --short` lists them. */
+  files: string[]
+  /** The title of the latest session in the folder, when one is found. */
+  session?: string
+  /** When that session last changed, in milliseconds. */
+  sessionAt?: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     reminders: {
@@ -27,6 +40,10 @@ declare module 'claude-code' {
       tick: number
       /** The id of the reminder being edited, or '' for none. */
       editing: string
+      /** The section headings folded shut in the pane. */
+      folded: string[]
+      /** The watched projects with uncommitted changes, as of the last check. */
+      uncommitted: Dirty[]
     }
   }
 }
