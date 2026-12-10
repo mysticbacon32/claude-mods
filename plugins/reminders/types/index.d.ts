@@ -23,10 +23,21 @@ export type Dirty = {
   name: string
   /** The changed files, as `git status --short` lists them. */
   files: string[]
-  /** The title of the latest session in the folder, when one is found. */
-  session?: string
+  /**
+   * Where the changes came from: each Claude session that edited changed files
+   * (newest first), with how many; a source with no title counts files no
+   * session edited, such as ones changed by hand.
+   */
+  sources?: Source[]
+}
+
+export type Source = {
+  /** The session's title; absent for files no Claude session edited. */
+  title?: string
   /** When that session last changed, in milliseconds. */
-  sessionAt?: number
+  at?: number
+  /** How many of the changed files it accounts for. */
+  files: number
 }
 
 declare module 'claude-code' {

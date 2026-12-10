@@ -252,19 +252,26 @@ test('Uncommitted: projects git reports changes in get a card, and a count in th
     const folder = e.argv[2]
     return { value: { exitCode: 0, stdout: folder === '/work/alpha' ? ' M README.md\n?? notes.txt\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  // The latest session in alpha's folder, as Claude Code keeps its transcripts.
+  // Claude Code's transcripts: the newer session edited README.md; notes.txt
+  // was changed by hand.
   const listed: string[] = []
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }))
   on('fs.list', (_, e) => {
-    listed.push(String(e.path))
+    const path = String(e.path).replace(/\\/g, '/')
+    listed.push(path)
+    if (path.endsWith('/.claude/projects')) return { value: [{ name: '-work-alpha', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] }
     return {
       value: [
-        { name: 'old.jsonl', kind: 'file', size: 50, mtimeMs: 1000, isLink: false },
+        { name: 'old.jsonl', kind: 'file', size: 50, mtimeMs: Date.now() - 40 * 24 * 3600000, isLink: false },
         { name: 'new.jsonl', kind: 'file', size: 80, mtimeMs: Date.now() - 2 * 3600000, isLink: false },
       ],
     }
   })
-  on('fs.read', () => ({ value: '{"type":"custom-title","customTitle":"Fix the \\"parser\\"","sessionId":"x"}\n' }))
+  on('fs.read', () => ({
+    value:
+      '{"type":"custom-title","customTitle":"Fix the \\"parser\\"","sessionId":"x"}\n' +
+      '{"type":"tool_use","name":"Edit","input":{"file_path":"/work/alpha/README.md","old_string":"a"}}\n',
+  }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work/alpha', surface: 'desktop', isInteractive: true })
   // The check runs in the background once the session starts.
@@ -274,8 +281,9 @@ test('Uncommitted: projects git reports changes in get a card, and a count in th
   expect(asked).toContain('git -C /work/beta status --short')
   expect((await ui.find({ type: 'Text', text: /Uncommitted/ }))?.text).toContain('(1)')
   expect(await ui.find({ type: 'Text', text: /^alpha$/ })).toBeDefined()
-  expect(listed[0]?.replace(/\\/g, '/')).toMatch(/\/home\/me\/\.claude\/projects\/-work-alpha$/)
-  expect((await ui.find({ type: 'Text', text: /^Last session:/ }))?.text).toBe('Last session: Fix the "parser" · 2h ago')
+  expect(listed[0]).toMatch(/\/home\/me\/\.claude\/projects$/)
+  expect((await ui.find({ type: 'Text', text: /^Edited in:/ }))?.text).toBe('Edited in: Fix the "parser" · 2h ago (1 file)')
+  expect((await ui.find({ type: 'Text', text: /^Not edited by Claude:/ }))?.text).toBe('Not edited by Claude: 1 file')
   expect(await ui.find({ type: 'Text', text: /README/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /beta/ })).toBeUndefined()
   const band = await $.ui.mount({

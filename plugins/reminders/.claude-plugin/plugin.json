@@ -1,6 +1,6 @@
 {
   "name": "reminders",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "A reminders and to-do pane shared by every session. Save a question mid-flow without interrupting Claude, then press Ask now to answer it in its own session.",
   "author": {
     "name": "mysticbacon32"

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Dirty, Kind, Reminder } from '../types'
+import type { Dirty, Kind, Reminder, Source } from '../types'
 import { GUIDE } from './guide'
 
 const PANE = 'reminders'
@@ -201,23 +201,29 @@ function timeSince(ms: number): string {
   return `${Math.round(hours / 24)}d ago`
 }
 
+// "1 file", "3 files".
+function plural(n: number): string {
+  return `${n} file${n === 1 ? '' : 's'}`
+}
+
 // The last part of a folder path, for a card's title.
 function lastPart(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 }
 
 // Each watched folder that git says has changes not yet committed, with the
-// changed files as `git status --short` lists them. A folder git can't read is
-// left out rather than shown as an error.
+// changed files as `git status --short` lists them, and the sessions that
+// edited them. A folder git can't read is left out rather than shown as an error.
 async function checkUncommitted($: EngineInterface): Promise<Dirty[]> {
   const found: Dirty[] = []
+  let edits: Edits[] | undefined
   for (const folder of projectFolders) {
     try {
       const { exitCode, stdout } = await $.process.run(['git', '-C', folder, 'status', '--short'], { timeoutMs: 15000 })
       const files = exitCode === 0 ? stdout.split('\n').map(l => l.trimEnd()).filter(Boolean) : []
       if (files.length > 0) {
-        const session = await lastSession($, folder)
-        found.push({ folder, name: lastPart(folder), files, ...(session ? { session: session.title, sessionAt: session.at } : {}) })
+        edits = edits ?? (await recentEdits($))
+        found.push({ folder, name: lastPart(folder), files, sources: sourcesOf(folder, files, edits) })
       }
     } catch {
       // git missing or the folder gone: nothing to show for it.
@@ -226,27 +232,94 @@ async function checkUncommitted($: EngineInterface): Promise<Dirty[]> {
   return found
 }
 
-async function lastSession($: EngineInterface, folder: string): Promise<{ title: string; at: number } | undefined> {
+// One transcript's file edits, kept between checks and read again only when
+// the transcript changes.
+type Edits = { key: string; mtime: number; size: number; title: string; paths: Set<string> }
+const editsCache = new Map<string, Edits>()
+const EDIT_CALL = /"name":"(?:Edit|Write|MultiEdit|NotebookEdit)","input":\{"(?:file_path|notebook_path)":"((?:[^"\\]|\\.)*)"/g
+const LOOK_BACK_MS = 30 * 24 * 3600000
+const READ_CAP = 64 * 1024 * 1024
+
+function samePath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function unescapeJson(raw: string): string {
   try {
-    const home = await homeFolder($)
-    if (!home) return undefined
-    const dir = `${home.replace(/\\/g, '/')}/.claude/projects/${folder.replace(/[^A-Za-z0-9]/g, '-')}`
-    const newest = (await $.fs.list(dir))
-      .filter(f => f.kind === 'file' && f.name.endsWith('.jsonl'))
-      .sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
-    if (!newest) return undefined
-    const path = `${dir}/${newest.name}`
-    // The title is written again and again, so the last part of a long
-    // transcript holds it; the start covers a short one.
-    const tail = Math.max(0, newest.size - 262144)
-    const text = (await $.fs.read(path, { offset: tail, length: 262144 })) as string
-    const titles = [...text.matchAll(/"customTitle":"((?:[^"\\]|\\.)*)"/g)]
-    const raw = titles[titles.length - 1]?.[1] ?? ''
-    const title = raw ? (JSON.parse(`"${raw}"`) as string) : 'an untitled session'
-    return { title, at: newest.mtimeMs }
+    return JSON.parse(`"${raw}"`) as string
   } catch {
-    return undefined
+    return raw
   }
+}
+
+// Every session transcript changed in the last 30 days, in any project
+// folder (a session can edit files outside its own folder), newest first.
+async function recentEdits($: EngineInterface): Promise<Edits[]> {
+  const home = await homeFolder($)
+  if (!home) return []
+  const root = `${home.replace(/\\/g, '/')}/.claude/projects`
+  const cutoff = Date.now() - LOOK_BACK_MS
+  const out: Edits[] = []
+  let dirs
+  try {
+    dirs = (await $.fs.list(root)).filter(d => d.kind === 'dir')
+  } catch {
+    return []
+  }
+  for (const dir of dirs) {
+    let entries
+    try {
+      entries = await $.fs.list(`${root}/${dir.name}`)
+    } catch {
+      continue
+    }
+    for (const f of entries) {
+      if (f.kind !== 'file' || !f.name.endsWith('.jsonl') || f.mtimeMs < cutoff) continue
+      const key = `${root}/${dir.name}/${f.name}`
+      let e = editsCache.get(key)
+      if (!e || e.mtime !== f.mtimeMs || e.size !== f.size) {
+        try {
+          const offset = Math.max(0, f.size - READ_CAP)
+          const text = (await $.fs.read(key, { offset, length: f.size - offset })) as string
+          const paths = new Set<string>()
+          for (const m of text.matchAll(EDIT_CALL)) paths.add(samePath(unescapeJson(m[1])))
+          const titles = [...text.matchAll(/"customTitle":"((?:[^"\\]|\\.)*)"/g)]
+          const raw = titles[titles.length - 1]?.[1] ?? ''
+          e = { key, mtime: f.mtimeMs, size: f.size, title: raw ? unescapeJson(raw) : 'an untitled session', paths }
+          editsCache.set(key, e)
+        } catch {
+          continue
+        }
+      }
+      if (e.paths.size > 0) out.push(e)
+    }
+  }
+  return out.sort((a, b) => b.mtime - a.mtime)
+}
+
+// Which session last edited each changed file: the newest transcript that
+// wrote it. An untracked folder ("dir/") matches any file edited inside it.
+function sourcesOf(folder: string, files: string[], edits: Edits[]): Source[] {
+  const byKey = new Map<string, Source>()
+  let byHand = 0
+  for (const line of files) {
+    let rel = line.slice(3)
+    if (rel.includes(' -> ')) rel = rel.split(' -> ').pop() as string
+    rel = rel.replace(/^"|"$/g, '')
+    const isDir = rel.endsWith('/')
+    const abs = samePath(`${folder}/${rel}`)
+    const hit = edits.find(e => (isDir ? [...e.paths].some(p => p.startsWith(abs + '/')) : e.paths.has(abs)))
+    if (!hit) {
+      byHand++
+      continue
+    }
+    const src = byKey.get(hit.key) ?? { title: hit.title, at: hit.mtime, files: 0 }
+    src.files++
+    byKey.set(hit.key, src)
+  }
+  const sources = [...byKey.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+  if (byHand > 0) sources.push({ files: byHand })
+  return sources
 }
 
 async function refreshUncommitted($: EngineInterface) {
@@ -606,8 +679,7 @@ export const register: Register = (on, options) => {
     )
 
     // Uncommitted: one card per watched project with changes: which project,
-    // the latest session there (most likely where the work was done), and
-    // where the folder is. Nothing to press; it clears once committed.
+    // the sessions that edited the changed files, and where the folder is. Nothing to press; it clears once committed.
     const dirtyCard = (d: Dirty) => (
       <Box
         key={`dirty-${d.folder}`}
@@ -621,12 +693,13 @@ export const register: Register = (on, options) => {
           <Text size="body" weight="bold" mono={t.mono} color={t.title}>
             {d.name}
           </Text>
-          {d.session ? (
-            <Text size="footnote" italic mono={t.mono} color={t.why}>
-              Last session: {d.session}
-              {d.sessionAt ? ` · ${timeSince(d.sessionAt)}` : ''}
+          {(d.sources ?? []).map((src, i) => (
+            <Text key={`src-${i}`} size="footnote" italic mono={t.mono} color={t.why}>
+              {src.title
+                ? `Edited in: ${src.title}${src.at ? ` · ${timeSince(src.at)}` : ''}${(d.sources ?? []).length > 1 ? ` (${plural(src.files)})` : ''}`
+                : `Not edited by Claude: ${plural(src.files)}`}
             </Text>
-          ) : null}
+          ))}
           <Text size="caption" mono={t.mono} color={t.meta}>
             {d.folder}
           </Text>
