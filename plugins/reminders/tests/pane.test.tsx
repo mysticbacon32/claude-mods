@@ -168,11 +168,18 @@ test('Ask now fills the prompt box with a request for a session in the reminders
     sent.push(e.text)
     return { text: e.text }
   })
+  const closed: string[] = []
+  on('ui.close', (_, e) => {
+    closed.push(e.id)
+    return { value: undefined }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/home/me/my-project', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount(pane(48))
   // The request goes after what was typed, and nothing is sent.
   await ui.press({ key: 'ask-nowhy' })
+  // The pane closes so the keys go back to the prompt box, where Enter sends.
+  expect(closed).toEqual(['reminders'])
   expect(filled[0]).toContain('append:')
   expect(filled[0]).toContain('Start a separate session in my reminders folder (/home/me/notes/reminders)')
   expect(filled[0]).toContain('detach it')
