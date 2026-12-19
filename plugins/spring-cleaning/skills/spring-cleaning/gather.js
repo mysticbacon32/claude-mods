@@ -429,7 +429,14 @@ function areaGit() {
     const changed = lines.filter(l => !l.startsWith('??')).length, untracked = lines.length - changed;
     const lastIso = safe('git log ' + r, () => execFileSync('git', ['-C', r, 'log', '-1', '--format=%cI'], { encoding: 'utf8' }).trim(), '');
     const last = lastIso ? daysAgo(Date.parse(lastIso)) : null;
-    facts.push({ repo: r, changed, untracked, daysSinceCommit: last });
+    // Commits the GitHub copy (the upstream) doesn't have. No upstream, such as a project kept only on this computer, counts as none.
+    let upstream = '';
+    try { upstream = execFileSync('git', ['-C', r, 'rev-parse', '--abbrev-ref', '@{upstream}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* no upstream is normal for a local-only project, not a failure */ }
+    const ahead = upstream ? parseInt(safe('git ahead ' + r, () => execFileSync('git', ['-C', r, 'rev-list', '--count', '@{upstream}..HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), '0'), 10) || 0 : 0;
+    facts.push({ repo: r, changed, untracked, daysSinceCommit: last, upstream: upstream || null, ahead });
+    if (ahead > 0) add({ area: 'git', kind: 'risk', title: `${ahead} commit(s) not pushed in ${path.basename(r)}`,
+      detail: `Committed here but not on ${upstream}. Cloud sessions and other computers can't see them, and a lost laptop loses them.`,
+      fix: 'Look at the commits, then push them if they should go up (asks first).', label: 'careful', paths: [r] });
     if (lines.length) add({ area: 'git', kind: 'risk', title: `Uncommitted work in ${path.basename(r)}`,
       detail: `${changed} changed and ${untracked} new file(s); last commit ${last == null ? 'never' : last + ' days ago'}. Files: ${lines.slice(0, 8).map(l => l.slice(3)).join(', ')}${lines.length > 8 ? ', ...' : ''}`,
       fix: 'Review the changes and commit them (no push).', label: 'careful', paths: [r] });
@@ -447,7 +454,9 @@ function areaNotes() {
   }
   if (exists(path.join(CLAUDE, 'CLAUDE.md'))) files.push({ file: path.join(CLAUDE, 'CLAUDE.md'), type: 'claude-md' });
   const claudeMd = (p) => { const c = path.join(p, 'CLAUDE.md'); if (exists(c)) files.push({ file: c, type: 'claude-md' }); };
-  for (const ROOT of ROOTS) { claudeMd(ROOT); walkDirs(ROOT, 2, claudeMd); }
+  // A project's STATUS.md (where the work stands) is read for drift the same way, and checked for age below.
+  const statusMd = (p) => { const c = path.join(p, 'STATUS.md'); if (exists(c)) files.push({ file: c, type: 'status-md' }); };
+  for (const ROOT of ROOTS) { claudeMd(ROOT); walkDirs(ROOT, 2, claudeMd); statusMd(ROOT); walkDirs(ROOT, 2, statusMd); }
   const facts = { files: files.length, fieldGuideUrl: null };
   for (const f of files) {
     const text = readText(f.file) || '';
@@ -476,6 +485,16 @@ function areaNotes() {
     if (removedRe) {
       const hits = [...new Set((text.match(new RegExp(removedRe.source, 'gi')) || []).map(s => s.toLowerCase()))];
       if (hits.length) add({ area: 'notes', kind: 'accuracy', title: `${path.basename(f.file)} mentions removed plugin(s): ${hits.join(', ')}`, detail: `${f.file}. Some mentions may be fine (for example a folder still named after a plugin); Claude should check each.`, fix: 'Update the wording where it describes the plugin as current.', label: 'safe', paths: [f.file] });
+    }
+    // A STATUS.md nobody has updated lately, with how many commits the project has had since when it's a git project.
+    if (f.type === 'status-md') {
+      const mtime = (statSafe(f.file) || {}).mtimeMs || NOW;
+      const age = daysAgo(mtime);
+      if (age >= CONFIG.staleDays) {
+        const dir = path.dirname(f.file);
+        const n = exists(path.join(dir, '.git')) ? parseInt(safe('git since ' + dir, () => execFileSync('git', ['-C', dir, 'rev-list', '--count', `--since=${new Date(mtime).toISOString()}`, 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), '0'), 10) || 0 : 0;
+        add({ area: 'notes', kind: 'accuracy', title: `STATUS.md unchanged for ${age} days: ${path.basename(dir)}`, detail: `${f.file}${n ? `. The project has had ${n} commit(s) since.` : ''}`, fix: 'Claude checks it against the project (recent commits and files) and updates it, or confirms it is still right.', label: 'careful', paths: [f.file] });
+      }
     }
     // Status notes that look stale.
     if (f.type === 'memory' && /\b(in progress|next step|status|todo|pending)\b/i.test(text)) {

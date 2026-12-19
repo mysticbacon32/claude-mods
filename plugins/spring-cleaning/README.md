@@ -10,8 +10,8 @@ You can run all seven areas or choose some of them.
 | --- | --- |
 | **Skills and plugins** | Where each skill lives and whether it's on; 14/30/60-day usage from your session history; hooks; skills that tell Claude to load them on every task; duplicates; tools that may not run on your system; skills unused for 60 days |
 | **Leftover files** | Folders left behind by removed plugins, old backups and test output, empty folders, and holding-folder items past their 30 days |
-| **Uncommitted git work** | Changed and new files in every git repo under your project folders |
-| **Notes drift** | Memory notes and CLAUDE.md files that point to missing paths, missing notes or removed plugins, and status notes that haven't changed in 30+ days |
+| **Uncommitted and unpushed git work** | Changed and new files in every git repo under your project folders, and commits not yet pushed to GitHub (a project with no GitHub copy never counts as unpushed) |
+| **Notes drift** | Memory notes and CLAUDE.md files that point to missing paths, missing notes or removed plugins, status notes that haven't changed in 30+ days, and project `STATUS.md` files that haven't changed in 30+ days (with how many commits the project has had since) |
 | **Settings files** | Plugins installed but switched off, plugin sources nothing uses, and one-off permission approvals |
 | **Old sessions** | Sessions untouched for 30+ days that could be archived |
 | **Scratch and transcript clutter** | Old scratch folders, large files, and how much space transcripts use (measured, never deleted) |
