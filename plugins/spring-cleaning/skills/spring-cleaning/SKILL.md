@@ -1,6 +1,6 @@
 ---
 name: spring-cleaning
-description: Check the Claude setup and project folders for clutter and drift (unused skills and plugins, leftover folders, uncommitted git work, stale notes, settings, old sessions, scratch files), show what each finding costs in tokens and storage, and fix only what the user picks. Every delete is undoable for 30 days.
+description: Check the Claude setup and project folders for clutter and drift (unused skills and plugins, leftover folders, uncommitted or unpushed git work, stale notes and STATUS.md files, settings, old sessions, scratch files), show what each finding costs in tokens and storage, and fix only what the user picks. Every delete is undoable for 30 days.
 disable-model-invocation: true
 ---
 
@@ -55,7 +55,7 @@ Ask with the question tool: **Full run** or **Choose areas**.
 
 If **Choose areas**, ask again with two multi-select questions in one call:
 - **Claude setup:** Skills and plugins (`skills`), Settings files (`settings`), Notes drift (`notes`), Old sessions (`sessions`)
-- **Folders:** Leftover files (`leftovers`), Uncommitted git work (`git`), Scratch and transcript clutter (`clutter`)
+- **Folders:** Leftover files (`leftovers`), Uncommitted and unpushed git work (`git`), Scratch and transcript clutter (`clutter`)
 
 ### 1. Gather
 
