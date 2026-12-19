@@ -19,7 +19,7 @@ Each reminder records the folder it was added in and when. The pane keeps the ca
 Open it with the amber **☰ Ask Claude (2)   From Claude (1)   To-dos (3)** button just above the prompt box, which shows what's open in each section. It appears once a session has started; the desktop app's new-session page shows nothing from mods. Or type `/reminders`. Either way it opens only the pane, so your list never lands in the chat or in Claude's context. In the desktop app, `/remind` and `/reminders` don't appear in the `/` menu, but they run when you type the full name and press Enter.
 
 - **Three sections:** Questions for Claude, By Claude (anything Claude added), and To-dos. Each section shows its count. Press a section's heading to fold it away (▸) or open it again (▾).
-- **Uncommitted** (when `projectFolders` is set): one card for each watched git project with changes not yet committed. Each card names the project, the latest session in that folder (most likely where the work was done) and the folder's path, so you know where to go to commit. It checks when a session starts, after each of Claude's turns, and every two minutes, and a card clears itself once the work is committed. The band adds an **Uncommitted (#)** count.
+- **Unsaved work** (when `projectFolders` is set): one card for each watched git project with changes not yet committed, commits not yet pushed to GitHub, or both. Each card names the project, how many commits wait to be pushed, the latest session in that folder (most likely where the work was done) and the folder's path, so you know where to go. A project with no GitHub copy never counts as unpushed. It checks when a session starts, after each of Claude's turns, and every two minutes, and a card clears itself once the work is committed and pushed. The band adds an **Unsaved work (#)** count.
 - **Actions on every card,** spread evenly across the bottom of the card: ↗ **Ask now** (questions only), ✎ **Edit**, ✓ **Done** and 🗑 **Delete**. Edit opens the reminder in a box with the why on the second line; press Enter to save. Finished items fold into a **Done** section, where you can reopen them.
 - **No nudges.** Nothing pops up or counts down. Your reminders wait until you open the pane.
 - **Two looks** from the dropdown at the top: **Espresso** (warm brown cards) and **Terminal** (near-black with amber). Your pick follows you to every session.
@@ -38,7 +38,7 @@ Starting a new session needs the Claude desktop app. Elsewhere, Claude answers t
 
 | Setting | What it does |
 | --- | --- |
-| `projectFolders` | Git project folders to watch for uncommitted work, separated by semicolons. Leave it empty to hide the Uncommitted group. |
+| `projectFolders` | Git project folders to watch for uncommitted work, separated by semicolons. Leave it empty to hide the Unsaved work group. |
 | `remindersFolder` | Where Ask now opens each question's session. Leave it empty for a `Claude Reminders` folder in your home folder. |
 
 ## Install
