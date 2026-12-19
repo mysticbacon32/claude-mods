@@ -16,13 +16,15 @@ export type Reminder = {
   closedAt?: string
 }
 
-/** A watched project with changes git hasn't committed yet. */
+/** A watched project with work not yet saved to GitHub: changes git hasn't committed, commits not pushed, or both. */
 export type Dirty = {
   folder: string
   /** The folder's last part, for the card's title. */
   name: string
-  /** The changed files, as `git status --short` lists them. */
+  /** The changed files, as `git status --short` lists them. Empty when everything is committed. */
   files: string[]
+  /** Commits on the current branch that its GitHub copy (the upstream) doesn't have yet. Left out when none, or when the project has no upstream. */
+  ahead?: number
   /**
    * Where the changes came from: each Claude session that edited changed files
    * (newest first), with how many; a source with no title counts files no
@@ -52,7 +54,7 @@ declare module 'claude-code' {
       editing: string
       /** The section headings folded shut in the pane. */
       folded: string[]
-      /** The watched projects with uncommitted changes, as of the last check. */
+      /** The watched projects with unsaved work (uncommitted or unpushed), as of the last check. */
       uncommitted: Dirty[]
     }
   }

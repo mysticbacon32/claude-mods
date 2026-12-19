@@ -211,9 +211,23 @@ function lastPart(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 }
 
-// Each watched folder that git says has changes not yet committed, with the
-// changed files as `git status --short` lists them, and the sessions that
-// edited them. A folder git can't read is left out rather than shown as an error.
+// How many commits the current branch has that its GitHub copy (the upstream)
+// doesn't. No upstream, such as a project kept only on this computer, counts
+// as none, so it never nags.
+async function commitsNotPushed($: EngineInterface, folder: string): Promise<number> {
+  try {
+    const { exitCode, stdout } = await $.process.run(['git', '-C', folder, 'rev-list', '--count', '@{upstream}..HEAD'], { timeoutMs: 15000 })
+    const n = exitCode === 0 ? Number.parseInt(stdout.trim(), 10) : 0
+    return Number.isFinite(n) ? n : 0
+  } catch {
+    return 0
+  }
+}
+
+// Each watched folder with work not yet saved to GitHub: changes git says
+// aren't committed (the changed files as `git status --short` lists them, and
+// the sessions that edited them), commits not pushed, or both. A folder git
+// can't read is left out rather than shown as an error.
 async function checkUncommitted($: EngineInterface): Promise<Dirty[]> {
   const found: Dirty[] = []
   let edits: Edits[] | undefined
@@ -221,9 +235,10 @@ async function checkUncommitted($: EngineInterface): Promise<Dirty[]> {
     try {
       const { exitCode, stdout } = await $.process.run(['git', '-C', folder, 'status', '--short'], { timeoutMs: 15000 })
       const files = exitCode === 0 ? stdout.split('\n').map(l => l.trimEnd()).filter(Boolean) : []
-      if (files.length > 0) {
-        edits = edits ?? (await recentEdits($))
-        found.push({ folder, name: lastPart(folder), files, sources: sourcesOf(folder, files, edits) })
+      const ahead = exitCode === 0 ? await commitsNotPushed($, folder) : 0
+      if (files.length > 0 || ahead > 0) {
+        if (files.length > 0) edits = edits ?? (await recentEdits($))
+        found.push({ folder, name: lastPart(folder), files, ...(ahead > 0 ? { ahead } : {}), sources: files.length > 0 && edits ? sourcesOf(folder, files, edits) : [] })
       }
     } catch {
       // git missing or the folder gone: nothing to show for it.
@@ -472,7 +487,7 @@ export const register: Register = (on, options) => {
       `Ask Claude (${open.filter(i => i.by === 'you' && i.kind === 'ask').length})`,
       `From Claude (${open.filter(i => i.by === 'claude').length})`,
       `To-dos (${open.filter(i => i.by === 'you' && i.kind === 'todo').length})`,
-      ...(projectFolders.length > 0 ? [`Uncommitted (${((await read($, uncommitted)) ?? []).length})`] : []),
+      ...(projectFolders.length > 0 ? [`Unsaved work (${((await read($, uncommitted)) ?? []).length})`] : []),
     ].join('   ')
     const { Box, Button, Text } = $.ui.resolve(e)
     return (
@@ -678,8 +693,8 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // Uncommitted: one card per watched project with changes: which project,
-    // the sessions that edited the changed files, and where the folder is. Nothing to press; it clears once committed.
+    // Unsaved work: one card per watched project with changes not committed or commits not pushed: which project,
+    // how many commits wait to be pushed, the sessions that edited the changed files, and where the folder is. Nothing to press; it clears once committed and pushed.
     const dirtyCard = (d: Dirty) => (
       <Box
         key={`dirty-${d.folder}`}
@@ -693,6 +708,11 @@ export const register: Register = (on, options) => {
           <Text size="body" weight="bold" mono={t.mono} color={t.title}>
             {d.name}
           </Text>
+          {d.ahead ? (
+            <Text size="footnote" mono={t.mono} color={t.why}>
+              {`${d.ahead} commit${d.ahead === 1 ? '' : 's'} not pushed to GitHub`}
+            </Text>
+          ) : null}
           {(d.sources ?? []).map((src, i) => (
             <Text key={`src-${i}`} size="footnote" italic mono={t.mono} color={t.why}>
               {src.title
@@ -707,14 +727,14 @@ export const register: Register = (on, options) => {
       </Box>
     )
     const uncommittedSection = () => {
-      const title = 'Uncommitted'
+      const title = 'Unsaved work'
       const isFolded = foldedSections.includes(title)
       return (
         <Box key="section-uncommitted" flexDirection="column">
           {heading(title, dirty.length, isFolded)}
           {isFolded ? null : dirty.length === 0 ? (
             <Text size="footnote" dimColor mono={t.mono}>
-              Everything is committed.
+              Everything is committed and pushed.
             </Text>
           ) : (
             dirty.map(dirtyCard)

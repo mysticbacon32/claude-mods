@@ -243,13 +243,15 @@ test('the band above the prompt counts what is open in each section and opens th
   await band.unmount()
 })
 
-test('Uncommitted: projects git reports changes in get a card, and a count in the band', { options: { projectFolders: '/work/alpha; /work/beta', remindersFolder: '/work/reminders' } }, async ($, on) => {
+test('Unsaved work: projects with uncommitted changes or unpushed commits get a card, and a count in the band', { options: { projectFolders: '/work/alpha; /work/beta; /work/gamma', remindersFolder: '/work/reminders' } }, async ($, on) => {
   mock.store(on, { items: [] })
   const clock = mock.clock(on)
   const asked: string[] = []
   on('process.run', (_, e) => {
     asked.push(e.argv.join(' '))
     const folder = e.argv[2]
+    // beta has nothing uncommitted but 2 commits not pushed; gamma has nothing at all.
+    if (e.argv[3] === 'rev-list') return { value: { exitCode: 0, stdout: folder === '/work/beta' ? '2\n' : '0\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     return { value: { exitCode: 0, stdout: folder === '/work/alpha' ? ' M README.md\n?? notes.txt\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   // Claude Code's transcripts: the newer session edited README.md; notes.txt
@@ -279,20 +281,23 @@ test('Uncommitted: projects git reports changes in get a card, and a count in th
   const ui = await $.ui.mount(pane(48))
   expect(asked).toContain('git -C /work/alpha status --short')
   expect(asked).toContain('git -C /work/beta status --short')
-  expect((await ui.find({ type: 'Text', text: /Uncommitted/ }))?.text).toContain('(1)')
+  expect(asked).toContain('git -C /work/beta rev-list --count @{upstream}..HEAD')
+  expect((await ui.find({ type: 'Text', text: /Unsaved work/ }))?.text).toContain('(2)')
   expect(await ui.find({ type: 'Text', text: /^alpha$/ })).toBeDefined()
   expect(listed[0]).toMatch(/\/home\/me\/\.claude\/projects$/)
   expect((await ui.find({ type: 'Text', text: /^Edited in:/ }))?.text).toBe('Edited in: Fix the "parser" · 2h ago (1 file)')
   expect((await ui.find({ type: 'Text', text: /^Not edited by Claude:/ }))?.text).toBe('Not edited by Claude: 1 file')
   expect(await ui.find({ type: 'Text', text: /README/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /beta/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^beta$/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /not pushed to GitHub/ }))?.text).toBe('2 commits not pushed to GitHub')
+  expect(await ui.find({ type: 'Text', text: /gamma/ })).toBeUndefined()
   const band = await $.ui.mount({
     plugin: 'reminders',
     component: 'AbovePrompt',
     surface: 'desktop',
     props: { hasSurvey: false, isCollapsed: false, isWorking: false, rows: 10 },
   } as never)
-  expect((await band.find({ type: 'Text', text: /Ask Claude/ }))?.text).toContain('Uncommitted (1)')
+  expect((await band.find({ type: 'Text', text: /Ask Claude/ }))?.text).toContain('Unsaved work (2)')
   await band.unmount()
   await ui.unmount()
 })
