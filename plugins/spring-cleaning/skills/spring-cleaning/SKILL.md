@@ -74,6 +74,7 @@ The script flags candidates; you decide what's real. Edit the findings file dire
 - **Add what the script can't see:**
   - **Notes drift in a reference page:** if `facts.notes.fieldGuideUrl` is set (a claude.ai artifact link found in CLAUDE.md or memory), read it with the Artifact tool (`action: "read"`). Flag places that describe removed plugins or skills as current.
   - **Old sessions:** list sessions with the session-management list tool, if available. Flag sessions that aren't archived and haven't been touched for 30+ days. The label is `safe`, the fix is "Archive it" (never delete), and there are no token or storage numbers.
+  - **Plugins:** use the name the app shows (`displayName` in the facts), with the technical name in brackets. If a plugin has `hidden: true`, or the user says it isn't on their Plugins page, report it as `info` with "Nothing to do for now". Never send the user to look for it.
   - **Account skills:** if a skills list tool is available, flag account skills that are switched on but that the user has said they don't use. These are `you` items.
   - **Never flag** this skill's own folder, `~/.claude/spring-cleaning/` or the change log.
 - **Renumber `id` from 1** in display order after editing.
@@ -112,7 +113,7 @@ Before any **careful** item, list exactly what will be deleted or committed and 
 | Uninstall a switched-off local plugin | `claude plugin uninstall <key>`. Note the key for the log. |
 | Fix a note | Edit the note so it describes reality. |
 | Archive a session | The session-management archive tool. |
-| Account plugin or skill (`you`) | Tell the user exactly what to switch off and where (claude.ai: the Plugins page, or Customize > Skills). |
+| Account plugin or skill (`you`) | Tell the user the name the app shows and where it is: **Plugins** in the sidebar, then **Your plugins**, then the menu at the end of its row. The page has a **Skills** filter for skills. Menu names change between app versions, so if the user's screen looks different, go by their screen and correct this row. |
 
 After each fix, check it worked (the file changed, the folder moved, `git status` is clean, and so on). If a fix fails, report the error for that item and carry on with the rest.
 

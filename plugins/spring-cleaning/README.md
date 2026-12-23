@@ -8,7 +8,7 @@ You can run all seven areas or choose some of them.
 
 | Area | What it flags |
 | --- | --- |
-| **Skills and plugins** | Where each skill lives and whether it's on; 14/30/60-day usage from your session history; hooks; skills that tell Claude to load them on every task; duplicates; tools that may not run on your system; skills unused for 60 days |
+| **Skills and plugins** | Where each skill lives and whether it's on; 14/30/60-day usage from your session history; hooks; skills that tell Claude to load them on every task; duplicates; tools that may not run on your system; skills and plugins unused for 60 days (a plugin's tools, agents and commands count as use) |
 | **Leftover files** | Folders left behind by removed plugins, old backups and test output, empty folders, and holding-folder items past their 30 days |
 | **Uncommitted and unpushed git work** | Changed and new files in every git repo under your project folders, and commits not yet pushed to GitHub (a project with no GitHub copy never counts as unpushed) |
 | **Notes drift** | Memory notes and CLAUDE.md files that point to missing paths, missing notes or removed plugins, status notes that haven't changed in 30+ days, and project `STATUS.md` files that haven't changed in 30+ days (with how many commits the project has had since) |
@@ -26,7 +26,7 @@ You can run all seven areas or choose some of them.
 6. **Fix and confirm.** Claude does only those and checks each one worked. Deletes and commits are confirmed once more first.
 7. **Log.** Every run is written to a change log, with the steps to undo each change.
 
-Each finding is labeled **safe** (easy to undo), **careful** (a delete or a commit), or **you** (an account change only you can make on claude.ai).
+Each finding is labeled **safe** (easy to undo), **careful** (a delete or a commit), or **you** (an account change only you can make in the Claude app).
 
 ## Safety
 
@@ -78,6 +78,10 @@ It asks two questions and saves the answers to `~/.claude/spring-cleaning/config
 - **Monthly figures** multiply the per-session cost by your real session count over the last 30 days.
 - **Storage figures are exact** file sizes.
 - **Some findings are about risk or accuracy,** not cost: uncommitted work, notes that no longer match, and hooks that start extra Claude calls. The page shows these without a number.
+
+## Known limits
+
+- **Plugins you can't switch off:** some account plugins load in sessions but aren't listed on the Plugins page ([known bug](https://github.com/anthropics/claude-code/issues/95157)). They're reported as information only and left out of the savings. The list is `hiddenPlugins` in `CONFIG`; delete an entry once its bug is fixed.
 
 ## Files
 
