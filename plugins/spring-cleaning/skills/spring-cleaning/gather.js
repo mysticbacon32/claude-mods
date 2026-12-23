@@ -15,6 +15,9 @@ const CONFIG = {
   bigFileMB: 50,          // files larger than this are flagged
   charsPerToken: 4,       // rough conversion for token estimates
   listingCapChars: 1536,  // Claude Code truncates description + when_to_use at this length
+  // Account plugins that load in sessions but aren't shown on the Plugins page, so nobody can switch them off.
+  // Delete an entry once its bug is fixed.
+  hiddenPlugins: { 'cowork-plugin-management': 'https://github.com/anthropics/claude-code/issues/95157' },
 };
 
 const HOME = os.homedir();
@@ -123,6 +126,7 @@ function transcripts() {
     }
   }
   const usage = {};               // skill -> {d14,d30,d60,all,last}
+  const pluginUse = {};           // "tool:<plugin>_<server>" or "agent:<plugin>:<agent>" -> same counts
   const hookOut = {};             // command -> {event, count30, chars}
   const sessions = {};            // file -> {project, lastMs}
   let earliest = Infinity;
@@ -136,10 +140,10 @@ function transcripts() {
       const ts = o.timestamp ? Date.parse(o.timestamp) : NaN;
       if (!isNaN(ts)) { if (ts > last) last = ts; if (ts < earliest) earliest = ts; }
       const age = isNaN(ts) ? Infinity : (NOW - ts) / DAY;
-      const hit = (name) => {
+      const hit = (name, into = usage) => {
         if (!name) return;
         name = String(name).replace(/^\//, '').trim();
-        const u = usage[name] || (usage[name] = { d14: 0, d30: 0, d60: 0, all: 0, last: null });
+        const u = into[name] || (into[name] = { d14: 0, d30: 0, d60: 0, all: 0, last: null });
         u.all++; if (age <= 14) u.d14++; if (age <= 30) u.d30++; if (age <= 60) u.d60++;
         const day = isNaN(ts) ? null : new Date(ts).toISOString().slice(0, 10);
         if (day && (!u.last || day > u.last)) u.last = day;
@@ -147,6 +151,12 @@ function transcripts() {
       const c = o.message && o.message.content;
       if (Array.isArray(c)) for (const b of c) {
         if (b && b.type === 'tool_use' && b.name === 'Skill' && b.input) hit(b.input.skill);
+        if (b && b.type === 'tool_use') {
+          const tool = /^mcp__plugin_(.+?)__/.exec(b.name || '');
+          if (tool) hit('tool:' + tool[1], pluginUse);
+          const agent = b.input && b.input.subagent_type;
+          if (typeof agent === 'string' && agent.includes(':')) hit('agent:' + agent, pluginUse);
+        }
         if (b && b.type === 'text' && o.type === 'user' && b.text) for (const m of b.text.matchAll(/<command-name>\/?([^<]+)<\/command-name>/g)) hit(m[1]);
       }
       if (typeof c === 'string' && o.type === 'user') for (const m of c.matchAll(/<command-name>\/?([^<]+)<\/command-name>/g)) hit(m[1]);
@@ -159,7 +169,7 @@ function transcripts() {
     sessions[f] = { project: path.basename(path.dirname(f)), lastMs: last || (statSafe(f) || {}).mtimeMs || 0 };
   }
   const sessions30 = Object.values(sessions).filter(s => NOW - s.lastMs <= 30 * DAY).length;
-  transcriptCache = { files, usage, hookOut, sessions, sessions30, earliest: isFinite(earliest) ? new Date(earliest).toISOString().slice(0, 10) : null };
+  transcriptCache = { files, usage, pluginUse, hookOut, sessions, sessions30, earliest: isFinite(earliest) ? new Date(earliest).toISOString().slice(0, 10) : null };
   return transcriptCache;
 }
 
@@ -181,7 +191,7 @@ function plugins() {
   for (const m of manifests) {
     const j = readJSON(m) || {};
     for (const p of j.plugins || []) {
-      list.push({ name: p.name, scope: 'account', id: p.id, enabled: true, dir: path.join(path.dirname(m), p.id) });
+      list.push({ name: p.name, displayName: p.displayName, scope: 'account', id: p.id, enabled: true, dir: path.join(path.dirname(m), p.id) });
     }
   }
   // Local plugins.
@@ -225,6 +235,22 @@ function plugins() {
   }
   pluginCache = { list, settings, enabled, installed };
   return pluginCache;
+}
+
+// Uses of a plugin in the last 60 days other than its skills: its tools, agents and slash commands.
+function otherUses60(p, list) {
+  const t = transcripts();
+  const norm = s => s.replace(/[^A-Za-z0-9_-]/g, '_');
+  const toolPrefix = n => 'tool:' + norm(n) + '_';
+  const skillNames = new Set(p.skills.map(s => `${p.name}:${s.name}`));
+  let n = 0;
+  for (const [k, u] of Object.entries(t.pluginUse)) {
+    if (k.startsWith(`agent:${p.name}:`)) n += u.d60;
+    // "foo_bar_server" belongs to plugin "foo_bar", not "foo", when both are installed.
+    else if (k.startsWith(toolPrefix(p.name)) && !list.some(q => q.name.length > p.name.length && k.startsWith(toolPrefix(q.name)))) n += u.d60;
+  }
+  for (const [k, u] of Object.entries(t.usage)) if (k.startsWith(p.name + ':') && !skillNames.has(k)) n += u.d60;
+  return n;
 }
 
 // Average per-session text a plugin's session-start hooks added, from recent transcripts.
@@ -301,30 +327,36 @@ function areaSkills() {
     const listingTok = p.enabled ? p.skills.reduce((a, s) => a + tokens(s.listingChars), 0) : 0;
     const hookTok = p.enabled ? tokens(hookCharsPerSession(p)) : 0;
     const perSession = listingTok + hookTok;
-    const fact = { name: p.name, scope: p.scope, enabled: p.enabled, skills: p.skills.length, skillsUsed60: used60.map(s => s.name), hooks: [...new Set(p.hooks.map(h => h.event))], extraCallHooks: p.extraCallHooks, listingTokens: listingTok, hookTokens: hookTok, missingDir: !!p.missingDir };
+    const other60 = otherUses60(p, P.list);
+    // The Plugins page shows the display name, so lead with it.
+    const label = p.displayName && p.displayName !== p.name ? `"${p.displayName}" (${p.name})` : `"${p.name}"`;
+    const hiddenBug = p.scope === 'account' ? CONFIG.hiddenPlugins[p.name] : undefined;
+    const kind = hiddenBug ? 'info' : 'cost';   // savings nobody can collect stay out of the totals
+    const fact = { name: p.name, displayName: p.displayName || null, otherUses60: other60, hidden: !!hiddenBug, scope: p.scope, enabled: p.enabled, skills: p.skills.length, skillsUsed60: used60.map(s => s.name), hooks: [...new Set(p.hooks.map(h => h.event))], extraCallHooks: p.extraCallHooks, listingTokens: listingTok, hookTokens: hookTok, missingDir: !!p.missingDir };
     facts.plugins.push(fact);
     if (!p.enabled) continue;
-    const who = p.scope === 'account' ? 'you' : 'safe';
-    const how = p.scope === 'account' ? 'Remove it on the claude.ai Plugins page (Customize).' : `Set "${p.key}": false under enabledPlugins in ${path.join(CLAUDE, 'settings.json')}.`;
+    const who = p.scope === 'account' && !hiddenBug ? 'you' : 'safe';
+    const how = hiddenBug ? `Nothing to do for now: it loads in sessions but the Plugins page doesn't list it (known bug: ${hiddenBug}).`
+      : p.scope === 'account' ? `In the Claude app, open Plugins in the sidebar, find "${p.displayName || p.name}" under Your plugins, and turn it off or remove it from the menu at the end of its row.` : `Set "${p.key}": false under enabledPlugins in ${path.join(CLAUDE, 'settings.json')}.`;
     if (p.extraCallHooks.length) {
-      add({ area: 'skills', title: `Plugin "${p.name}" starts an extra Claude call on ${p.extraCallHooks.join(', ')}`,
+      add({ area: 'skills', kind, title: `Plugin ${label} starts an extra Claude call on ${p.extraCallHooks.join(', ')}`,
         detail: 'One of its hooks runs `claude --print`, which is a separate model call each time the hook fires.', fix: how, label: who,
         tokensPerSession: perSession, tokensPerMonth: perSession * sessions30, tokenBasis: 'skill descriptions + session-start text',
         tokenNote: 'plus one extra Claude call per hook firing (not counted)' });
-    } else if (p.skills.length && used60.length === 0) {
-      add({ area: 'skills', title: `Plugin "${p.name}" (${p.skills.length} skill${p.skills.length > 1 ? 's' : ''}) unused in ${CONFIG.unusedSkillDays} days`,
-        detail: `Hooks: ${fact.hooks.join(', ') || 'none'}.`, fix: how, label: who,
+    } else if (p.skills.length && used60.length === 0 && other60 === 0) {
+      add({ area: 'skills', kind, title: `Plugin ${label} (${p.skills.length} skill${p.skills.length > 1 ? 's' : ''}) unused in ${CONFIG.unusedSkillDays} days`,
+        detail: `No use of its skills, tools, agents or commands was found. Hooks: ${fact.hooks.join(', ') || 'none'}.`, fix: how, label: who,
         tokensPerSession: perSession, tokensPerMonth: perSession * sessions30, tokenBasis: hookTok ? 'skill descriptions + session-start text' : 'skill descriptions' });
-    } else if (p.skills.length > 3 && used60.length <= p.skills.length / 3) {
-      add({ area: 'skills', title: `Plugin "${p.name}": only ${used60.length} of ${p.skills.length} skills used in ${CONFIG.unusedSkillDays} days`,
+    } else if (p.skills.length > 3 && used60.length > 0 && used60.length <= p.skills.length / 3 && other60 === 0) {
+      add({ area: 'skills', kind, title: `Plugin ${label}: only ${used60.length} of ${p.skills.length} skills used in ${CONFIG.unusedSkillDays} days`,
         detail: `Used: ${used60.map(s => s.name).join(', ')}. Plugins are all-or-nothing, so the unused skills still load.`,
-        fix: `Copy the used skills to ${path.join(CLAUDE, 'skills')} (keep the license), then ${how.charAt(0).toLowerCase() + how.slice(1)}`, label: who,
+        fix: hiddenBug ? how : `Copy the used skills to ${path.join(CLAUDE, 'skills')} (keep the license). Then: ${how}`, label: who,
         tokensPerSession: perSession, tokensPerMonth: perSession * sessions30, tokenBasis: 'all skill descriptions + session-start text', tokenNote: 'the copied skills keep a small cost' });
     }
     for (const s of p.skills) {
       if (!s.disabled && s.pushy && (t.usage[`${p.name}:${s.name}`] || {}).d30 > 0) {
         const n = t.usage[`${p.name}:${s.name}`].d30;
-        add({ area: 'skills', title: `"${p.name}:${s.name}" tells Claude to use it on (nearly) every task`, detail: `Loaded ${n} times in 30 days.`,
+        add({ area: 'skills', kind, title: `"${p.name}:${s.name}" tells Claude to use it on (nearly) every task`, detail: `Loaded ${n} times in 30 days.`,
           fix: how, label: who, tokensPerMonth: tokens(s.bytes) * n, tokenBasis: 'full skill size x loads in 30 days' });
       }
       if (localNames.has(s.name)) {
@@ -586,9 +618,8 @@ for (const a of areas) facts[a] = safe(`area ${a}`, runners[a], null);
 
 const t = (areas.includes('skills') || areas.includes('sessions') || areas.includes('clutter')) ? transcripts() : null;
 findings.forEach((f, i) => { f.id = i + 1; });
-const totals = findings.reduce((acc, f) => { acc.storageBytes += f.storageBytes || 0; acc.tokensPerSession += f.tokensPerSession || 0; acc.tokensPerMonth += f.tokensPerMonth || 0; return acc; }, { storageBytes: 0, tokensPerSession: 0, tokensPerMonth: 0 });
-// Transcripts are info only and never removed, so leave them out of the storage total.
-totals.storageBytes -= findings.filter(f => f.kind === 'info').reduce((a, f) => a + f.storageBytes, 0);
+// Info items (kept transcripts, plugins nobody can switch off) are not savings, so leave them out.
+const totals = findings.filter(f => f.kind !== 'info').reduce((acc, f) => { acc.storageBytes += f.storageBytes || 0; acc.tokensPerSession += f.tokensPerSession || 0; acc.tokensPerMonth += f.tokensPerMonth || 0; return acc; }, { storageBytes: 0, tokensPerSession: 0, tokensPerMonth: 0 });
 
 const result = {
   generatedAt: new Date().toISOString(),
